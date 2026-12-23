@@ -86,7 +86,10 @@ def _schedule(cfg: dict, dry_run: bool, now: dt.datetime) -> tuple[list[str], li
     if not dry_run:
         if not channel:
             raise common.Refused(f"no Buffer channel for {name}")
-        existing = {p["id"]: p for p in channel_posts(channel)}
+        try:
+            existing = {p["id"]: p for p in channel_posts(channel)}
+        except (OSError, ValueError) as e:   # network, HTTP status or unreadable answer; nothing was sent
+            raise common.Refused(f"could not read Buffer: {e}") from None
         seen_file = common.DATA / name / "reported.json"   # a failed Buffer post is reported once
         seen = set(json.loads(seen_file.read_text())) if seen_file.exists() else set()
         for p in existing.values():
@@ -106,7 +109,7 @@ def _schedule(cfg: dict, dry_run: bool, now: dt.datetime) -> tuple[list[str], li
                 continue
             try:
                 if not approval.is_approved(cfg, week, fmt):
-                    alerts.append(f"{ref}: changed since it was approved, back to pending")
+                    alerts.append(f"{ref}: text, media or channel changed since approval, back to pending")
                     if not dry_run:
                         post["status"] = "pending"
                         post.pop("approval", None)

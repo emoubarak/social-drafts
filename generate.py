@@ -17,7 +17,10 @@ SHAPES = {
 def llm(prompt: str) -> str:
     cmd = shlex.split(os.environ.get("SOCIAL_LLM_CMD") or LLM_DEFAULT)
     with tempfile.TemporaryDirectory() as neutral:   # no project instructions from the current folder
-        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=600, cwd=neutral)
+        try:
+            p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=600, cwd=neutral)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise common.Refused(f"model command did not run: {e}") from None
     if p.returncode:
         raise common.Refused(f"{cmd[0]} failed: {(p.stderr or p.stdout)[-300:].strip() or p.returncode}")
     return p.stdout
@@ -27,7 +30,11 @@ def parse(answer: str, cfg: dict) -> dict:
     found = re.search(r"\{.*\}", answer, re.S)
     if not found:
         raise common.Refused("no JSON object in the model's answer")
-    return validate(json.loads(found.group(0)), cfg)
+    try:
+        batch = json.loads(found.group(0))
+    except ValueError as e:
+        raise common.Refused(f"the model's answer is not valid JSON: {e}") from None
+    return validate(batch, cfg)
 
 
 def validate(batch: dict, cfg: dict) -> dict:
@@ -45,7 +52,8 @@ def media_text(batch: dict, fmt: str) -> str:
     """The words printed inside the media of a post."""
     part = batch[fmt]
     items = part.get("slides", []) if fmt == "carousel" else [part.get("visual") or {}]
-    return "\n".join(" ".join(str(s.get(k, "")) for k in ("kicker", "title", "text")).strip() for s in items)
+    words = [" ".join(str(s.get(k, "")) for k in ("kicker", "title", "text")).strip() for s in items]
+    return "\n".join([str(part.get("title", "")), *words]).strip()
 
 
 def findings(cfg: dict, batch: dict, source_text: str) -> dict:

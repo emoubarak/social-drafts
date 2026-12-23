@@ -53,6 +53,8 @@ python3 social.py reopen lanternfish/2030-01-07/text      # after it reached Buf
 python3 social.py schedule lanternfish                    # real run, see .env.example
 ```
 
+Set the Buffer channel before reviewing: it is part of what you approve, so changing it cancels approvals.
+
 `schedule` sends what is approved and exits with code 1 when something needs attention, so it can run from cron or a
 systemd timer. It has not been run against the live Buffer API in this repository's form: the tests use a fake.
 
@@ -106,6 +108,7 @@ Chrome or `pdftoppm` is missing.
 - The approval gate protects the workflow, not the machine: someone who can write in `data/` or run a pseudo-terminal
   can forge an approval.
 - Only the first 50 posts returned by Buffer are read, for taken slots, failures and replaced drafts.
+- `numbers_from_sources` checks post bodies only, not slides or image text.
 - LinkedIn through Buffer only. No video, no analytics, no web interface.
 - The generic tic checks and the example rules are for English. Rules for another language go in `forbidden_patterns`.
 - Carousel slides cannot be edited by hand through the CLI: rewrite the post.
@@ -114,4 +117,4 @@ Chrome or `pdftoppm` is missing.
 
 ## License
 
-MIT
+MIT. Some tic patterns follow marketingskills, see `THIRD_PARTY_NOTICES`.

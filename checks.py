@@ -8,6 +8,7 @@ NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 URL = re.compile(r"https?://\S+")
 
 # Generic signs of machine-written marketing copy, enabled with "ai_tics": true.
+# Some patterns follow the list of AI tells in marketingskills (MIT, see THIRD_PARTY_NOTICES).
 TICS = [
     (r"—", "em dash"),
     (r"\b(it['’]s not|this isn['’]t)\b[^.!?\n]{1,80}[,;:.]\s*(it['’]s|this is)\b", "\"it's not X, it's Y\""),

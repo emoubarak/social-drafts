@@ -28,6 +28,8 @@ def account(name: str) -> dict:
     if unknown:
         raise Refused(f"unknown format in {name}: {', '.join(sorted(unknown))}")
     cfg.setdefault("formats", list(FORMATS))
+    if len(cfg.get("slots", [])) < len(cfg["formats"]):
+        raise Refused(f"{name}: at least one slot per format is needed")
     return cfg
 
 

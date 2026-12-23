@@ -48,11 +48,15 @@ def describe(ref: str) -> str:
     post = week["posts"][fmt]
     found = generate.findings(cfg, {**week["batch"], **{fmt: {**week["batch"][fmt], "text": post["text"]}}},
                               common.sources(cfg))[fmt]
-    lines = [f"{ref}  [{post['status']}]  {cfg['name']}, slot {post['due']}", "", post["text"], ""]
+    lines = [f"{ref}  [{post['status']}]  {cfg['name']}, slot {post['due']}",
+             f"Buffer channel: {common.channel(cfg) or 'not set'}", "", post["text"], ""]
     lines += [f"file: {p}" for p in media_paths(cfg, week, post)]
     if fmt == "carousel":
-        lines += ["slides:"] + [f"  {i}. {s.get('title', '')} | {s.get('text', '')}".rstrip(" |")
+        lines += [f"document title: {post['title']}", "slides:"] + [f"  {i}. {s.get('title', '')} | {s.get('text', '')}".rstrip(" |")
                                 for i, s in enumerate(week["batch"][fmt]["slides"], 1)]
+    elif week["batch"][fmt].get("visual"):
+        visual = week["batch"][fmt]["visual"]
+        lines += ["words on the image:"] + [f"  {visual[k]}" for k in ("kicker", "title", "text") if visual.get(k)]
     lines += ["", "checks: " + ("; ".join(found) if found else "nothing found")]
     return "\n".join(lines)
 

@@ -36,7 +36,7 @@ class NothingLeavesWithoutApproval(Sandbox):
         path = common.week_file("lanternfish", "2030-01-07")
         path.write_text(path.read_text().replace("Ask your team", "Buy now, team"))
         _, alerts = self.schedule()
-        self.assertIn("changed since it was approved", alerts[0])
+        self.assertIn("changed since approval", alerts[0])
         self.assertEqual(self.post()["status"], "pending")
         self.assertEqual(self.buffer.created, [])
 
@@ -81,6 +81,24 @@ class NothingLeavesWithoutApproval(Sandbox):
         self.approve("text")
         self.schedule()
         self.assertEqual(sorted(p.name for p in (self.tmp / "public").rglob("*.*")), ["image.jpg"])
+
+    def test_review_shows_everything_that_is_published(self):
+        shown = approval.describe(self.ref("carousel"))
+        self.assertIn("document title: Stop losing support emails", shown)
+        self.assertIn("Give it an owner", shown)
+        self.assertIn("Who owns your oldest email?", approval.describe(self.ref()))
+
+    def test_document_title_is_checked(self):
+        batch = example("lanternfish")
+        batch["carousel"]["title"] = "A revolutionary inbox"
+        self.draft(batch=batch, regenerate=True)
+        self.assertIn('forbidden: "revolutionary"', approval.describe(self.ref("carousel")))
+
+    def test_fewer_slots_than_formats(self):
+        path = self.tmp / "accounts/lanternfish/account.json"
+        path.write_text(path.read_text().replace(', ["thu", "10:00"]', ""))
+        with self.assertRaises(common.Refused):
+            common.account("lanternfish")
 
     def test_bad_names(self):
         for ref in ("../x/2030-01-07/text", "lanternfish/nope/text", "lanternfish/2030-01-07/video"):
