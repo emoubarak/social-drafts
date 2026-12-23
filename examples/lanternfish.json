@@ -1,0 +1,19 @@
+{
+ "carousel": {
+  "title": "Stop losing support emails",
+  "text": "Two people answer the same email. A third one gets no answer at all.\n\nBoth come from one gap: nobody owns the conversation. Give each message a name before anyone types a reply.\n\nThe slides show a routine you can start on Monday. #support",
+  "slides": [
+   {"type": "cover", "kicker": "Support routine", "title": "4 checks so no email gets lost"},
+   {"type": "point", "number": "1", "total": "4", "title": "Give it an owner", "text": "One name per conversation. Your team sees who has it."},
+   {"type": "point", "number": "2", "total": "4", "title": "Set a reply limit", "text": "Pick a number of hours. Look at anything older first."},
+   {"type": "point", "number": "3", "total": "4", "title": "Keep notes inside", "text": "Write context next to the conversation, away from the customer."},
+   {"type": "point", "number": "4", "total": "4", "title": "Close the day", "text": "Read the open list before you leave."},
+   {"type": "end", "kicker": "Lanternfish", "title": "A shared inbox with one owner per conversation", "text": "For support teams of 2 to 20 people."}
+  ]
+ },
+ "text": {
+  "text": "Ask your team one question today: who replies to the oldest open email?\n\nIf two names come up, or none, you found your next fix. Write the name next to the message.\n\nLanternfish shows that name to the whole team.",
+  "visual": {"kicker": "One question", "title": "Who owns your oldest email?", "text": "One owner per conversation."}
+ },
+ "topics": {"carousel": "a routine against lost emails", "text": "owner of the oldest email"}
+}

@@ -1,0 +1,18 @@
+{
+ "_": "Fictional example: a personal profile with text posts only and stricter limits.",
+ "name": "Jordan Rivera",
+ "kind": "personal profile",
+ "language": "English",
+ "timezone": "America/New_York",
+ "slots": [["tue", "08:30"]],
+ "formats": ["text"],
+ "buffer_channel": "",
+ "sources": ["voice.md", "notes.md"],
+ "forbidden": ["—", "thrilled to announce", "humbled", "lessons learned", "agree?"],
+ "ai_tics": true,
+ "max_chars": 900,
+ "max_hashtags": 0,
+ "links_allowed": false,
+ "required": [{"if": "\\b(client|customer)\\b", "any": ["anonymised", "with permission"]}],
+ "numbers_from_sources": true
+}

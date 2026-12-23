@@ -1,0 +1,3 @@
+- Carousel: 4 to 7 slides. A cover that promises something specific, practical points, the product on the last slide only.
+- Text post: one idea about running a support team, 400 to 900 characters. Its visual has a short title.
+- The two posts start and end differently.

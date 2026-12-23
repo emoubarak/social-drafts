@@ -1,0 +1,30 @@
+{
+ "_": "Fictional example: the company page of an invented SaaS. Every rule below is optional.",
+ "name": "Lanternfish",
+ "kind": "company page",
+ "language": "English",
+ "timezone": "Europe/London",
+ "slots": [["wed", "10:00"], ["thu", "10:00"]],
+ "formats": ["carousel", "text"],
+ "buffer_channel": "",
+ "sources": ["facts.md", "voice.md"],
+ "instructions": "instructions.md",
+ "links": {"carousel": "https://example.com/guide", "text": "https://example.com/pricing"},
+ "site": "example.com",
+ "colors": {"background": "#F7F9F8", "accent": "#12685A", "light": "#DCEFEA", "pale": "#8FC3B8"},
+ "forbidden": ["—", "revolutionary", "game changer", "we shipped", "changelog"],
+ "forbidden_patterns": [
+  ["\\b(is|are|was|were|be|been|being)\\s+\\w+ed\\b", "passive voice"],
+  ["\\bnot only\\b|\\bnot just\\b", "\"not just X\" contrast"]
+ ],
+ "adverb_suffix": "ly",
+ "adverb_exceptions": ["reply", "early", "only", "monthly", "weekly", "daily", "family", "apply", "supply"],
+ "max_words_per_sentence": 20,
+ "max_word_repeats": 3,
+ "stopwords": ["their", "there", "which", "about", "before", "after"],
+ "ai_tics": true,
+ "max_chars": 1500,
+ "max_hashtags": 3,
+ "allowed_hashtags": ["#support", "#customersupport", "#saas"],
+ "numbers_from_sources": true
+}
