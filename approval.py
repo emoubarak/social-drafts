@@ -1,0 +1,125 @@
+"""The human gate. An approval is tied to a fingerprint of exactly what was shown: any change voids it."""
+import datetime as dt, hashlib, json
+
+import checks, common, generate
+
+
+def locate(ref: str) -> tuple[dict, str, object, str]:
+    """"account/2030-01-07/text" -> (account config, week date, week file, format)."""
+    parts = ref.split("/")
+    if len(parts) != 3:
+        raise common.Refused(f"a post is named account/week/format, not {ref!r}")
+    name, monday, fmt = parts
+    cfg = common.account(name)
+    try:
+        dt.date.fromisoformat(monday)
+    except ValueError:
+        raise common.Refused(f"not a date: {monday!r}") from None
+    path = common.week_file(name, monday)
+    if not path.exists() or fmt not in json.loads(path.read_text())["posts"]:
+        raise common.Refused(f"no such post: {ref}")
+    return cfg, monday, path, fmt
+
+
+def media_paths(cfg: dict, week: dict, post: dict) -> list:
+    return [common.DATA / cfg["id"] / "media" / week["folder"] / f for f in post["files"]]
+
+
+def fingerprint(cfg: dict, week: dict, fmt: str) -> str:
+    post = week["posts"][fmt]
+    h = hashlib.sha256()
+    h.update(json.dumps([cfg["id"], week["week"], fmt, common.channel(cfg), post["text"], post["title"],
+                         week["folder"]]).encode())
+    for p in media_paths(cfg, week, post):
+        if not p.is_file():
+            raise common.Refused(f"media file missing: {p}")
+        h.update(p.name.encode() + hashlib.sha256(p.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def is_approved(cfg: dict, week: dict, fmt: str) -> bool:
+    post = week["posts"][fmt]
+    return post["status"] == "approved" and post.get("approval", {}).get("hash") == fingerprint(cfg, week, fmt)
+
+
+def describe(ref: str) -> str:
+    cfg, _, path, fmt = locate(ref)
+    week = json.loads(path.read_text())
+    post = week["posts"][fmt]
+    found = generate.findings(cfg, {**week["batch"], **{fmt: {**week["batch"][fmt], "text": post["text"]}}},
+                              common.sources(cfg))[fmt]
+    lines = [f"{ref}  [{post['status']}]  {cfg['name']}, slot {post['due']}", "", post["text"], ""]
+    lines += [f"file: {p}" for p in media_paths(cfg, week, post)]
+    if fmt == "carousel":
+        lines += ["slides:"] + [f"  {i}. {s.get('title', '')} | {s.get('text', '')}".rstrip(" |")
+                                for i, s in enumerate(week["batch"][fmt]["slides"], 1)]
+    lines += ["", "checks: " + ("; ".join(found) if found else "nothing found")]
+    return "\n".join(lines)
+
+
+def _change(ref: str, allowed: tuple, apply) -> dict:
+    cfg, _, path, fmt = locate(ref)
+    with common.lock(cfg["id"]):
+        week = json.loads(path.read_text())
+        post = week["posts"][fmt]
+        if post["status"] not in allowed:
+            raise common.Refused(f"{ref} is {post['status']}: not possible")
+        apply(cfg, week, fmt, post)
+        common.write_json(path, week)
+        return post
+
+
+def review(ref: str, ask=input, show=print) -> bool:
+    """Shows the post and records an approval only if the person types "approve"."""
+    cfg, _, path, fmt = locate(ref)
+    week = json.loads(path.read_text())
+    if week["posts"][fmt]["status"] not in ("pending", "rejected", "approved"):
+        raise common.Refused(f"{ref} is {week['posts'][fmt]['status']}: not possible")
+    seen = fingerprint(cfg, week, fmt)
+    show(describe(ref))
+    if ask('\nType "approve" to approve this post: ').strip() != "approve":
+        return False
+
+    def apply(cfg, week, fmt, post):
+        if fingerprint(cfg, week, fmt) != seen:
+            raise common.Refused(f"{ref} changed while you were reading it: review it again")
+        post["status"] = "approved"
+        post["approval"] = {"hash": seen, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+    _change(ref, ("pending", "rejected", "approved"), apply)
+    return True
+
+
+def edit(ref: str, text: str) -> None:
+    def apply(cfg, week, fmt, post):
+        if not text.strip():
+            raise common.Refused("empty text")
+        post["text"], post["status"] = text.strip(), "pending"
+        post.pop("approval", None)
+    _change(ref, ("pending", "rejected", "approved"), apply)
+
+
+def reject(ref: str) -> None:
+    def apply(cfg, week, fmt, post):
+        post["status"] = "rejected"
+        post.pop("approval", None)
+    _change(ref, ("pending", "approved"), apply)
+
+
+def reopen(ref: str, deleted: bool = False) -> None:
+    """Takes a post that reached Buffer back to pending.
+
+    Without --deleted the old Buffer post is remembered: the scheduler replaces it only once it is a draft in Buffer.
+    With --deleted the person states that nothing is left in Buffer.
+    """
+    def apply(cfg, week, fmt, post):
+        old = post.pop("buffer_post", None) or post.get("replaces")
+        if post["status"] == "sending" and not deleted:
+            raise common.Refused(f"{ref}: the outcome of the last send is unknown. Check Buffer, delete the post there "
+                                 "if it exists, then run reopen --deleted")
+        post["status"] = "pending"
+        post.pop("approval", None)
+        if deleted:
+            post.pop("replaces", None)
+        elif old:
+            post["replaces"] = old
+    _change(ref, ("sending", "scheduled", "pending"), apply)
