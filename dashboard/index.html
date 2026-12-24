@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Social</title>
+<meta name="description" content="Social posts by project and account: to review, scheduled in Buffer, published">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<script src="/hub.js"></script>
+<link rel="stylesheet" href="/apple-ui.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side" aria-label="Navigation">
+    <div class="marque"><img src="/favicon.svg" alt="" width="28" height="28"><span>Social</span></div>
+    <nav id="nav"></nav>
+    <div class="side-bas">
+      <a class="btn" id="review" href="#" target="_blank" rel="noopener">Review</a>
+      <button class="btn" id="refresh" type="button">Refresh</button>
+      <div class="lu muted" id="checked" role="status"></div>
+    </div>
+  </aside>
+  <main id="main" tabindex="-1" aria-live="polite">
+    <div class="tiles skel"><div></div><div></div><div></div><div></div></div>
+    <div class="post skel"></div><div class="post skel"></div>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

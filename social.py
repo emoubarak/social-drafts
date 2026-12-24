@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Command line: draft a week of LinkedIn posts, review each one, schedule the approved ones in Buffer."""
+"""Command line: draft a week of posts, review each one, send the approved ones (Buffer for LinkedIn; browser-agents
+for X and Farcaster, where the final click stays yours)."""
 import argparse, datetime as dt, json, os, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
-import approval, buffer, common, generate
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # also under python3 -I
+
+import approval, buffer, common, generate, replies, routines_gate, x
 
 
 def cmd_generate(a):
@@ -11,13 +14,23 @@ def cmd_generate(a):
     if monday.weekday():
         raise common.Refused(f"{monday} is not a Monday")
     batch = json.loads(Path(a.from_file).read_text()) if a.from_file else None
-    week = generate.generate(a.account, monday, batch, a.regenerate, tuple(a.rewrite) if a.rewrite else None)
+    cfg = common.account(a.account)
+    if cfg.get("platform") == "x":
+        if a.rewrite:
+            raise common.Refused("--rewrite is for LinkedIn accounts: use --regenerate")
+        week = x.generate_week(a.account, monday, batch, a.regenerate)
+    else:
+        week = generate.generate(a.account, monday, batch, a.regenerate, tuple(a.rewrite) if a.rewrite else None)
     for fmt, post in week["posts"].items():
         print(f"{a.account}/{week['week']}/{fmt}  [{post['status']}]  {len(post['text'])} characters")
+    if routines_gate.enabled(cfg):
+        drafts = routines_gate.week_drafts(cfg, week["week"])
+        routines_gate.deposit(drafts, f"{len(drafts)} posts drafted for {cfg['name']}, week of {week['week']}. "
+                                      "Nothing goes out before approval.")
 
 
 def cmd_list(a):
-    names = [a.account] if a.account else sorted(p.parent.name for p in common.ACCOUNTS.glob("*/account.json"))
+    names = [a.account] if a.account else common.account_names()
     for name in names:
         common.account(name)
         for path in common.weeks(name):
@@ -27,14 +40,23 @@ def cmd_list(a):
                 print(f"{post['status']:10} {name}/{week['week']}/{fmt}  {first}")
 
 
+def is_reply(ref):
+    return ref.split("/")[1:2] == ["reply"]
+
+
 def cmd_show(a):
+    if is_reply(a.post):
+        d = replies.load(a.post.split("/")[0])["drafts"].get(a.post)
+        print(f"{d['link']}\n{d['context']}\n\n{d['text']}" if d else "no such reply")
+        return
     print(approval.describe(a.post))
 
 
 def cmd_review(a):
     if not sys.stdin.isatty():
         raise common.Refused("approval needs a person at a terminal")
-    print("Approved." if approval.review(a.post) else "Not approved.")
+    gate = replies.review if is_reply(a.post) else approval.review
+    print("Approved." if gate(a.post) else "Not approved.")
 
 
 def cmd_edit(a):
@@ -61,12 +83,37 @@ def cmd_reopen(a):
     print("Pending again.")
 
 
-def cmd_schedule(a):
-    done, alerts = buffer.schedule(a.account, a.dry_run)
-    print("\n".join(done) or "Nothing to schedule.")
+def report(done, alerts, empty):
+    print("\n".join(done) or empty)
+    routines_gate.result("\n".join(done + alerts) or empty)
     for line in alerts:
         print("ATTENTION:", line, file=sys.stderr)
     return 1 if alerts else 0
+
+
+def cmd_schedule(a):
+    cfg = common.account(a.account)
+    if cfg.get("platform") == "x":
+        return report(*x.schedule(a.account, a.dry_run), "Nothing to prepare.")
+    drafts = routines_gate.import_approvals(cfg) if routines_gate.enabled(cfg) and not a.dry_run else {}
+    done, alerts = buffer.schedule(a.account, a.dry_run)
+    for path in common.weeks(a.account) if drafts else []:
+        for post in json.loads(path.read_text())["posts"].values():
+            draft = drafts.get(post.get("draft", {}).get("ref", ""))
+            if draft and post["status"] == "scheduled":
+                routines_gate.published(common.task(cfg, "drafts"), draft, "https://publish.buffer.com/")
+    return report(done, alerts, "Nothing to schedule.")
+
+
+def cmd_replies(a):
+    drafts, summary = replies.draft(a.account, a.trial)
+    for d in drafts:
+        print("---", d["lien"], "\n=>", d["texte"])
+    print(summary)
+
+
+def cmd_reply_send(a):
+    return report(*replies.send(a.account, a.dry_run), "Nothing to prepare.")
 
 
 def main(argv=None) -> int:
@@ -95,7 +142,11 @@ def main(argv=None) -> int:
     command("reject", cmd_reject, "refuse a draft", "post")
     p = command("reopen", cmd_reopen, "take a sent post back to pending", "post")
     p.add_argument("--deleted", action="store_true", help="you removed the post from Buffer yourself")
-    p = command("schedule", cmd_schedule, "send approved posts to Buffer", "account")
+    p = command("replies", cmd_replies, "draft replies under recent posts of the named accounts", "account")
+    p.add_argument("--trial", action="store_true", help="read and draft, keep nothing")
+    p = command("reply-send", cmd_reply_send, "type one approved reply under its post (you click Reply)", "account")
+    p.add_argument("--dry-run", action="store_true")
+    p = command("schedule", cmd_schedule, "send approved posts (Buffer, or typed into X at their slot)", "account")
     p.add_argument("--dry-run", action="store_true", help="show the slots, no network call, nothing written")
     a = ap.parse_args(argv)
     try:

@@ -65,10 +65,12 @@ def publish_media(cfg: dict, week: dict, post: dict) -> list[dict]:
         if r.returncode:
             raise common.Refused(f"media upload failed: {(r.stderr or r.stdout)[-300:]}")
     url = f"{base}/{cfg['id']}/{week['folder']}"
-    if "carousel.pdf" in post["files"]:
-        return [{"document": {"url": f"{url}/carousel.pdf", "thumbnailUrl": f"{url}/carousel-cover.jpg",
-                              "title": post["title"]}}]
-    return [{"image": {"url": f"{url}/{post['files'][0]}"}}]
+    main = post["files"][0]
+    if main.endswith(".pdf"):   # the second file is the cover
+        return [{"document": {"url": f"{url}/{main}", "thumbnailUrl": f"{url}/{post['files'][1]}", "title": post["title"]}}]
+    if main.endswith(".mp4"):
+        return [{"video": {"url": f"{url}/{main}"}}]
+    return [{"image": {"url": f"{url}/{main}"}}]
 
 
 def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -> tuple[list[str], list[str]]:

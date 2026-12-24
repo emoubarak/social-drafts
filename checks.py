@@ -2,7 +2,7 @@
 
 The checks only report. The person approving a post decides what to do with the findings.
 """
-import re
+import os, re, shlex, subprocess, tempfile
 
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 URL = re.compile(r"https?://\S+")
@@ -48,6 +48,25 @@ def repetitions(text: str, cfg: dict) -> list[str]:
             seen.setdefault(word.lower().removesuffix("s")[:7], []).append(word)
     return [f"repetition: \"{'/'.join(sorted(set(v)))}\" {len(v)} times ({limit} at most)"
             for v in seen.values() if len(v) > limit]
+
+
+def external(text: str) -> list[str]:
+    """SOCIAL_CHECK_CMD receives a file ({file}) and prints one finding per line; SOCIAL_CHECK_CLEAN marks "nothing"."""
+    command = os.environ.get("SOCIAL_CHECK_CMD")
+    if not command:
+        return []
+    with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
+        f.write(text)
+        f.flush()
+        try:
+            out = subprocess.run([a.replace("{file}", f.name) for a in shlex.split(command)],
+                                 capture_output=True, text=True, timeout=120).stdout
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return [f"external check did not run: {e}"]
+    clean = os.environ.get("SOCIAL_CHECK_CLEAN")
+    if clean and clean in out:
+        return []
+    return [line.strip() for line in out.splitlines() if line.strip()][:6]
 
 
 def style(text: str, cfg: dict) -> list[str]:
@@ -98,6 +117,8 @@ def problems(text: str, cfg: dict, body: bool = True, source_text: str = "") -> 
     if not body:
         return out
     out += repetitions(text, cfg)
+    if cfg.get("external_check"):
+        out += external(text)
     if cfg.get("max_chars") and len(text) > cfg["max_chars"]:
         out.append(f"too long ({len(text)} characters, {cfg['max_chars']} at most)")
     tags = re.findall(r"#\w+", URL.sub("", text))
@@ -109,13 +130,21 @@ def problems(text: str, cfg: dict, body: bool = True, source_text: str = "") -> 
     return out
 
 
-def same_openings(texts: dict) -> dict:
-    """Posts of one week that start with the same two words."""
-    starts, out = {}, {}
-    for key, value in texts.items():
-        starts.setdefault(" ".join(re.findall(r"\w+", value)[:2]).lower(), []).append(key)
-    for start, keys in starts.items():
-        if len(keys) > 1:
-            for key in keys:
-                out[key] = [f"same opening as {', '.join(k for k in keys if k != key)} (\"{start}\")"]
+def same_openings(texts: dict, brand: str = "") -> dict:
+    """Posts of one week that start with the same two words, or (with `brand`) whose paragraph naming it does."""
+    out = {}
+
+    def naming(value):
+        paragraphs = value.strip().split("\n\n")
+        return next((p for p in reversed(paragraphs) if brand in p), paragraphs[-1])
+
+    for what, take in [("opening", str.strip)] + ([(f"sentence about {brand}", naming)] if brand else []):
+        starts = {}
+        for key, value in texts.items():
+            starts.setdefault(" ".join(re.findall(r"\w+", take(value))[:2]).lower(), []).append(key)
+        for start, keys in starts.items():
+            if len(keys) > 1:
+                for key in keys:
+                    out.setdefault(key, []).append(
+                        f"same {what} as {', '.join(k for k in keys if k != key)} (\"{start}\")")
     return out

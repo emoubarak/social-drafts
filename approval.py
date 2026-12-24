@@ -30,11 +30,32 @@ def fingerprint(cfg: dict, week: dict, fmt: str) -> str:
     h = hashlib.sha256()
     h.update(json.dumps([cfg["id"], week["week"], fmt, common.channel(cfg), post["text"], post["title"],
                          week["folder"]]).encode())
+    extra = [post[k] for k in ("farcaster_text", "only", "channel") if post.get(k)]
+    if extra:
+        h.update(json.dumps(extra).encode())
+    h.update(media_hash(cfg, week, post).encode())
+    return h.hexdigest()
+
+
+def media_hash(cfg: dict, week: dict, post: dict) -> str:
+    h = hashlib.sha256()
     for p in media_paths(cfg, week, post):
         if not p.is_file():
             raise common.Refused(f"media file missing: {p}")
         h.update(p.name.encode() + hashlib.sha256(p.read_bytes()).digest())
     return h.hexdigest()
+
+
+def approve_from_hub(cfg: dict, week: dict, fmt: str, text: str) -> bool:
+    """A person approved `text` in the approval hub. Refused (False) if the media changed since the draft was shown."""
+    post = week["posts"][fmt]
+    shown = post.get("draft", {}).get("media")
+    if not text.strip() or shown != media_hash(cfg, week, post):
+        return False
+    post["text"], post["status"] = text.strip(), "approved"
+    post["approval"] = {"hash": fingerprint(cfg, week, fmt), "by": "routines",
+                        "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+    return True
 
 
 def is_approved(cfg: dict, week: dict, fmt: str) -> bool:
@@ -46,6 +67,13 @@ def describe(ref: str) -> str:
     cfg, _, path, fmt = locate(ref)
     week = json.loads(path.read_text())
     post = week["posts"][fmt]
+    if cfg.get("platform") == "x":
+        lines = [f"{ref}  [{post['status']}]  {cfg['name']} @{cfg.get('handle', '')}, slot {post['due']}", "", post["text"], ""]
+        if post.get("farcaster_text"):
+            lines += ["Farcaster text:", post["farcaster_text"], ""]
+        lines += [f"file: {p}" for p in media_paths(cfg, week, post)]
+        lines += ["", "checks: " + ("; ".join(post.get("findings", [])) or "nothing found")]
+        return "\n".join(lines)
     found = generate.findings(cfg, {**week["batch"], **{fmt: {**week["batch"][fmt], "text": post["text"]}}},
                               common.sources(cfg))[fmt]
     lines = [f"{ref}  [{post['status']}]  {cfg['name']}, slot {post['due']}",
@@ -54,6 +82,10 @@ def describe(ref: str) -> str:
     if fmt == "carousel":
         lines += [f"document title: {post['title']}", "slides:"] + [f"  {i}. {s.get('title', '')} | {s.get('text', '')}".rstrip(" |")
                                 for i, s in enumerate(week["batch"][fmt]["slides"], 1)]
+    elif fmt == "video":
+        lines += ["clips: " + ", ".join(week["batch"][fmt].get("clips", [])), "captions on the video:"]
+        lines += ["  " + " ".join(c) for c in week["batch"][fmt].get("captions", [])]
+        lines += ["  " + c for c in week["batch"][fmt].get("end", [])]
     elif week["batch"][fmt].get("visual"):
         visual = week["batch"][fmt]["visual"]
         lines += ["words on the image:"] + [f"  {visual[k]}" for k in ("kicker", "title", "text") if visual.get(k)]

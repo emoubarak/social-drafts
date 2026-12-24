@@ -1,0 +1,13 @@
+{
+ "_": "Fictional example of an X account: one post per slot, typed by browser-agents, you click Post.",
+ "platform": "x",
+ "name": "Lanternfish on X",
+ "handle": "lanternfish_example",
+ "language": "English",
+ "timezone": "Europe/London",
+ "browser_profile": "example",
+ "slots": [["tue", "15:30"], ["thu", "15:30"]],
+ "max_chars": 280,
+ "sources": ["../lanternfish/facts.md"],
+ "forbidden": ["game changer"]
+}

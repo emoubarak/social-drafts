@@ -4,12 +4,34 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
-ACCOUNTS = Path(os.environ.get("SOCIAL_ACCOUNTS") or ROOT / "accounts")
-DATA = Path(os.environ.get("SOCIAL_DATA") or ROOT / "data")      # drafts, approvals, scheduling state
-PUBLIC = Path(os.environ.get("SOCIAL_PUBLIC") or ROOT / "public")  # media of approved posts, to be hosted
+
+
+def load_env(path: Path) -> None:
+    """KEY=value lines, $VAR and ~ expanded. A variable already in the environment wins."""
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        key, eq, value = line.strip().partition("=")
+        if eq and not key.startswith("#"):
+            value = value.strip()
+            if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            os.environ.setdefault(key.strip(), os.path.expandvars(os.path.expanduser(value)))
+
+
+# An instance is a folder holding instance.env, accounts/, data/: everything personal stays out of the engine.
+HOME = Path(os.environ.get("SOCIAL_HOME") or ROOT).expanduser().resolve()
+os.environ.setdefault("SOCIAL_HOME", str(HOME))
+load_env(HOME / "instance.env")
+for _f in filter(None, os.environ.get("SOCIAL_ENV_FILES", "").split(":")):   # secrets kept in their own files
+    load_env(Path(_f))
+ACCOUNTS = Path(os.environ.get("SOCIAL_ACCOUNTS") or HOME / "accounts")
+DATA = Path(os.environ.get("SOCIAL_DATA") or HOME / "data")      # drafts, approvals, scheduling state
+PUBLIC = Path(os.environ.get("SOCIAL_PUBLIC") or HOME / "public")  # media of approved posts, to be hosted
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-FORMATS = ("carousel", "text")
+FORMATS = ("carousel", "video", "text")        # LinkedIn through Buffer
+DEFAULT_FORMATS = ("carousel", "text")
 
 
 class Refused(Exception):
@@ -24,17 +46,31 @@ def account(name: str) -> dict:
         raise Refused(f"unknown account: {name} (no {folder / 'account.json'})")
     cfg = json.loads((folder / "account.json").read_text())
     cfg.update(id=name, folder=folder)
-    unknown = set(cfg.get("formats", FORMATS)) - set(FORMATS)
+    if cfg.get("platform") == "x":   # one text post per slot, post1..postN
+        cfg["formats"] = [f"post{i}" for i in range(1, len(cfg.get("slots", [])) + 1)]
+        return cfg
+    unknown = set(cfg.get("formats", DEFAULT_FORMATS)) - set(FORMATS)
     if unknown:
         raise Refused(f"unknown format in {name}: {', '.join(sorted(unknown))}")
-    cfg.setdefault("formats", list(FORMATS))
+    cfg.setdefault("formats", list(DEFAULT_FORMATS))
     if len(cfg.get("slots", [])) < len(cfg["formats"]):
         raise Refused(f"{name}: at least one slot per format is needed")
     return cfg
 
 
+def account_names() -> list[str]:
+    return sorted(p.parent.name for p in ACCOUNTS.glob("*/account.json"))
+
+
+def task(cfg: dict, kind: str) -> str:
+    """Id of a task in the approval hub ("drafts", "replies"...)."""
+    return cfg.get("tasks", {}).get(kind) or f"social-{cfg['id']}-{kind}"
+
+
 def channel(cfg: dict) -> str:
-    """Buffer channel id: environment first, so that account files can be shared without it."""
+    """Buffer channel id (or x:handle): environment first, so that account files can be shared without it."""
+    if cfg.get("platform") == "x":
+        return "x:" + cfg.get("handle", "")
     return os.environ.get("BUFFER_CHANNEL_" + cfg["id"].upper().replace("-", "_")) or cfg.get("buffer_channel", "")
 
 

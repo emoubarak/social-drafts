@@ -1,0 +1,255 @@
+"""X accounts ("platform": "x"): a week of short posts written from the account's documents, then each approved post
+typed into X (and Farcaster) by browser-agents at its slot. The final click is always the person's own."""
+import datetime as dt, json, re, secrets, shutil, subprocess
+from pathlib import Path
+
+import agents, approval, checks, common, farcaster, generate, routines_gate
+
+EARLY = dt.timedelta(minutes=30)   # prepared by the first hourly run less than 30 minutes before the slot
+RETRIES = 3                        # Farcaster preparation that failed before the click
+
+
+def documents(cfg: dict) -> str:
+    docs = [common.sources(cfg)]
+    for g in cfg.get("git_sources", []):   # what happened recently, from the commit messages of a repository
+        repo, days = common.path_of(cfg, g["repo"]), g.get("days", 8)
+        r = subprocess.run(["git", "-C", str(repo), "log", f"--since={days}.days", "--no-merges",
+                            "--format=%ad %s%n%b", "--date=short"], capture_output=True, text=True)
+        docs.append(f"=== commits of {repo.name}, last {days} days (internal notes) ===\n{r.stdout.strip()[:12000] or '(none)'}")
+    return "\n\n".join(docs)
+
+
+def problems(cfg: dict, text: str, visual: str | None = None, source_text: str = "") -> list[str]:
+    """The account's checks. Defaults for X: no link and no hashtag unless the account allows them."""
+    allowed = cfg.get("allowed_links", [])
+    bare = text
+    for link in allowed:
+        bare = bare.replace(link, " ")
+    rules = {**cfg, "links": {}, "max_hashtags": cfg.get("max_hashtags", 0), "links_allowed": True}
+    out = checks.problems(text, rules, source_text=source_text)
+    if checks.URL.search(bare):
+        out.append("contains a link" + (" other than the allowed one" if allowed else ""))
+    numbers = cfg.get("allowed_numbers")
+    if numbers is not None:   # a closed list: invented examples in the documents are not a source
+        out += [f"number {n} not allowed" for n in sorted(set(checks.NUMBER.findall(bare))) if n not in numbers]
+    visuals = cfg.get("visuals", {})
+    if visuals:
+        v = visuals.get(visual)
+        if v is None:
+            out.append(f"unknown visual {visual!r}")
+        else:
+            out += [f"the visual {visual} requires \"{w}\"" for w in v.get("require_all", []) if w.lower() not in text.lower()]
+            if v.get("require_any") and not any(w.lower() in text.lower() for w in v["require_any"]):
+                out.append(f"the visual {visual} requires one of {v['require_any']}")
+    return out
+
+
+def all_problems(cfg: dict, post: dict, source_text: str) -> list[str]:
+    out = problems(cfg, post.get("text", ""), post.get("visual"), source_text)
+    if cfg.get("farcaster"):
+        out += [f"farcaster: {p}" for p in farcaster.problems(cfg, post.get("farcaster", ""))]
+    return out
+
+
+def past_topics(name: str) -> list[str]:
+    out = []
+    for f in common.weeks(name):
+        out += [p.get("topic", "") for p in json.loads(f.read_text())["posts"].values()]
+    return [t for t in out if t][-40:]
+
+
+def write(cfg: dict) -> dict:
+    n, fc, plan = len(cfg["slots"]), cfg.get("farcaster"), cfg.get("plan")
+    fields = ', "pillar": "...", "call": "call to action", "visual": "key"' if cfg.get("visuals") else ""
+    fields += ', "farcaster": "..."' if fc else ""
+    rules = list(cfg.get("rules", []))
+    links = cfg.get("allowed_links", [])
+    rules.append(f"Only one link is possible, exactly {links[0]}, alone on the last line." if links else "No link.")
+    rules.append(f"At most {cfg.get('max_hashtags', 0)} hashtags.")
+    if cfg.get("forbidden"):
+        rules.append("Never use: " + ", ".join(f"\"{w}\"" for w in cfg["forbidden"]))
+    if plan:
+        rules.append("One post per slot, in this order: " + "; ".join(
+            f"post {i + 1} = pillar {p['pillar']}, visual {p['visual']}" for i, p in enumerate(plan)))
+    if fc:
+        rules.append(f"\"farcaster\" is the Farcaster version of the same post (same idea, other words), at most "
+                     f"{fc.get('bytes', 1024)} bytes, no hashtag" + (f", last line exactly {fc['link']}" if fc.get("link") else ""))
+    visuals = "".join(f"- {k}: {v['shows']}\n" for k, v in cfg.get("visuals", {}).items())
+    docs = documents(cfg)
+    prompt = (f"Write the {n} X posts of the week for {cfg['name']} (@{cfg['handle']}), in {cfg.get('language', 'English')}. "
+              f"Answer with one JSON object and nothing around it: {{\"posts\": [{{\"text\": \"...\", \"topic\": \"a few words\"{fields}}}]}}\n\n"
+              f"Rules:\n- Exactly {n} posts, at most {cfg.get('max_chars', 280)} characters each, all opening differently.\n"
+              "- No number, result, name, quote or fact that is not in the documents.\n"
+              + "".join(f"- {r}\n" for r in rules)
+              + f"- Topics already covered, do not reuse them: {'; '.join(past_topics(cfg['id'])) or '(none)'}.\n"
+              + (f"\nVisuals (one per post; the text never describes anything else):\n{visuals}" if visuals else "")
+              + f"\nDocuments:\n{docs}")
+
+    def parse(answer):
+        found = re.search(r"\{.*\}", answer, re.S)
+        if not found:
+            raise common.Refused("no JSON object in the model's answer")
+        return json.loads(found.group(0))
+
+    def control(batch):
+        out = {}
+        for i, p in enumerate(batch.get("posts", [])):
+            found = all_problems(cfg, p, docs)
+            if plan and i < len(plan) and p.get("visual") != plan[i]["visual"]:
+                found.append(f"visual must be {plan[i]['visual']}")
+            if found:
+                out[f"post {i + 1}"] = found
+        if len(batch.get("posts", [])) != n:
+            out["batch"] = [f"exactly {n} posts are needed"]
+        return out
+
+    batch = parse(generate.llm(prompt))
+    for _ in range(2):
+        bad = control(batch)
+        if not bad:
+            break
+        listed = "\n".join(f"- {k}: {'; '.join(v)}" for k, v in bad.items())
+        batch = parse(generate.llm(f"{prompt}\n\nYour first version had these problems, fix them:\n{listed}\n"
+                                   f"First version:\n{json.dumps(batch, ensure_ascii=False)}"))
+    return {"posts": batch.get("posts", [])[:n]}
+
+
+def generate_week(name: str, monday: dt.date, batch: dict | None = None, regenerate: bool = False) -> dict:
+    cfg = common.account(name)
+    path = common.week_file(name, monday.isoformat())
+    with common.lock(name):
+        if path.exists() and not regenerate:
+            return json.loads(path.read_text())
+        if path.exists() and any(p.get("send") for p in json.loads(path.read_text())["posts"].values()):
+            raise common.Refused(f"{name}/{monday}: a post of this week was already prepared")
+        generate.pull_sources(cfg)
+        batch = batch or write(cfg)
+        folder = f"{monday.isoformat()}-{secrets.token_hex(6)}"
+        media = common.DATA / name / "media" / folder
+        source_text, posts = common.sources(cfg), {}
+        for i, (p, due) in enumerate(zip(batch["posts"], common.week_slots(cfg, monday)), 1):
+            files = []
+            if cfg.get("visuals") and p.get("visual") in cfg["visuals"]:
+                source = common.path_of(cfg, cfg.get("visuals_dir", ".")) / cfg["visuals"][p["visual"]]["file"]
+                if not source.is_file():
+                    raise common.Refused(f"visual {p['visual']}: {source} is missing")
+                media.mkdir(parents=True, exist_ok=True)
+                shutil.copy(source, media / source.name)
+                files = [source.name]
+                if source.suffix == ".mp4" and source.with_suffix(".png").is_file():   # still image for Farcaster
+                    shutil.copy(source.with_suffix(".png"), media / source.with_suffix(".png").name)
+            post = {"text": p["text"].strip(), "title": "", "files": files, "due": due.isoformat(), "status": "pending",
+                    "topic": p.get("topic", "")}
+            if cfg.get("farcaster"):
+                post["farcaster_text"] = (p.get("farcaster") or "").strip() or farcaster.default_text(cfg, post["text"])
+            post["findings"] = problems(cfg, post["text"], p.get("visual"), source_text) + (
+                [f"farcaster: {q}" for q in farcaster.problems(cfg, post["farcaster_text"])] if cfg.get("farcaster") else [])
+            posts[f"post{i}"] = post
+        week = {"week": monday.isoformat(), "folder": folder, "batch": batch, "posts": posts}
+        common.write_json(path, week)
+        return week
+
+
+def settle(post: dict, ref: str, done: list, alerts: list) -> bool:
+    """Follows the person's clicks. True while a platform still waits for one."""
+    for platform, s in post.get("send", {}).items():
+        if s["state"] != "to_click":
+            continue
+        status = agents.task_status(s["task"])
+        if status == "termine":
+            s["state"] = "published"
+            done.append(f"{ref} posted on {platform} (task #{s['task']})")
+        elif status in ("echec", "annulee"):
+            s["state"] = "abandoned"
+            alerts.append(f"{ref}: browser-agents task #{s['task']} ({platform}) ended {status}, nothing was posted")
+    states = [s["state"] for s in post.get("send", {}).values()]
+    if "to_click" in states:
+        post["status"] = "typed"
+    elif states:
+        post["status"] = "published" if "published" in states else "approved" if "retry" in states else "failed"
+    return "to_click" in states
+
+
+def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list) -> None:
+    """Prepares the Farcaster cast; a failure before the click is retried at the next run, a few times."""
+    previous = post["send"].get("farcaster", {})
+    media = approval.media_paths(cfg, week, post)
+    try:
+        task = farcaster.prepare(cfg, ref, post.get("farcaster_text") or (post["text"] if post.get("only") else
+                                 farcaster.default_text(cfg, post["text"])), media[0] if media else None, post.get("channel"))
+    except Exception as e:
+        tries = previous.get("tries", 0) + 1
+        again = isinstance(e, agents.BeforeClick) and tries <= RETRIES
+        post["send"]["farcaster"] = {"task": None, "state": "retry" if again else "abandoned", "tries": tries}
+        alerts.append(f"{ref}: not prepared on Farcaster ({e})" + (", retried at the next run" if again else ""))
+        return
+    post["send"]["farcaster"] = {"task": task, "state": "to_click"}
+    done.append(f"{ref} typed into Farcaster (task #{task}): click Cast in browser-agents")
+
+
+def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -> tuple[list[str], list[str]]:
+    """Prepares at most one due, approved post. Returns (done, alerts)."""
+    cfg = common.account(name)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    hub = routines_gate.enabled(cfg) and not dry_run
+    drafts = routines_gate.import_approvals(cfg) if hub else {}
+    done, alerts = [], []
+    with common.lock(name):
+        weeks = [(p, json.loads(p.read_text())) for p in common.weeks(name)]
+        waiting = False
+        for path, week in weeks:   # 1. follow the clicks and the retries
+            for fmt, post in week["posts"].items():
+                ref = f"{name}/{week['week']}/{fmt}"
+                if not post.get("send") or dry_run:
+                    waiting = waiting or post.get("status") == "typed"
+                    continue
+                if post["send"].get("farcaster", {}).get("state") == "retry":
+                    cast(cfg, week, post, ref, done, alerts)
+                waiting = settle(post, ref, done, alerts) or waiting
+                draft = drafts.get(post.get("draft", {}).get("ref", ""))
+                if draft and post["status"] == "published":
+                    x_done = post["send"].get("x", {}).get("state") == "published"
+                    link = f"https://x.com/{cfg['handle']}" if x_done else f"https://farcaster.xyz/{cfg['farcaster']['handle']}"
+                    routines_gate.published(common.task(cfg, "drafts"), draft, link)
+                common.write_json(path, week)
+        for path, week in weeks:   # 2. one post at a time, never two in a row
+            for fmt, post in week["posts"].items():
+                ref = f"{name}/{week['week']}/{fmt}"
+                if post["status"] != "approved" or post.get("send") or now < dt.datetime.fromisoformat(post["due"]) - EARLY:
+                    continue
+                if not approval.is_approved(cfg, week, fmt):
+                    alerts.append(f"{ref}: text or media changed since approval, back to pending")
+                    if not dry_run:
+                        post["status"] = "pending"
+                        post.pop("approval", None)
+                        common.write_json(path, week)
+                    continue
+                if waiting:
+                    done.append(f"{ref} waits: the previous post of @{cfg['handle']} is not posted yet")
+                    return done, alerts
+                if dry_run:
+                    done.append(f"(dry run) {ref} would be typed now ({len(post['text'])} characters)")
+                    return done, alerts
+                post["send"], post["status"] = {}, "typed"
+                if post.get("only") != "farcaster":
+                    post["send"]["x"] = {"task": None, "state": "preparing"}
+                    common.write_json(path, week)   # written before anything opens: never prepared twice
+                    media = approval.media_paths(cfg, week, post)
+                    try:
+                        task = agents.prepare(cfg["browser_profile"], f"[social] X post @{cfg['handle']} {ref}",
+                                              post["text"], media[0] if media else None)
+                    except Exception as e:
+                        post.pop("send")
+                        post["status"] = "approved"
+                        common.write_json(path, week)
+                        alerts.append(f"{ref}: not prepared ({e})")
+                        return done, alerts
+                    post["send"]["x"] = {"task": task, "state": "to_click"}
+                    done.append(f"{ref} typed into X (task #{task}): click Post in browser-agents")
+                    common.write_json(path, week)
+                if cfg.get("farcaster"):
+                    cast(cfg, week, post, ref, done, alerts)
+                    settle(post, ref, done, alerts)
+                common.write_json(path, week)
+                return done, alerts
+    return done, alerts

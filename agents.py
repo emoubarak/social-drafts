@@ -1,0 +1,110 @@
+"""Adapter for browser-agents (https://github.com/emoubarak/browser-agents), used for X and Farcaster.
+
+It opens the composer in a logged-in browser profile, types the approved text, attaches the media, reads everything
+back and stops. It never clicks the final button: the task is left waiting for a person's own click.
+"""
+import json, os, re, subprocess, time
+from pathlib import Path
+
+import common
+
+NAME_OK = re.compile(r"^\w[\w.-]{0,80}\.(png|jpe?g|webp|mp4)$", re.I)   # what `admin upload` accepts
+BUSY = re.compile(r"\b(uploading|processing)\b|\d+\s*%", re.I)
+X = {"name": "X", "compose": "https://x.com/compose/post", "field": "Post text", "button": "Post",
+     "wait": "If a promotional window covers the page, close it (this is not a code request). Then wait until the post "
+             "text box is visible and stop"}
+
+
+class BeforeClick(RuntimeError):
+    """Failed before the post was left for the click: nothing was published, it can be retried."""
+
+
+def admin(*args, stdin: str | None = None, timeout: int = 300) -> str:
+    command = os.environ.get("SOCIAL_AGENTS_CMD")
+    if not command:
+        raise common.Refused("SOCIAL_AGENTS_CMD is not set (path of the browser-agents bin/admin)")
+    r = subprocess.run([command, *args], input=stdin, capture_output=True, text=True, timeout=timeout)
+    if r.returncode:
+        raise RuntimeError(f"admin {' '.join(args[:2])}: {(r.stderr or r.stdout).strip()[-300:]}")
+    return r.stdout
+
+
+def add_task(profile: str, goal: str, quiet: bool = True) -> int:
+    out = admin("task", "add", profile, goal, "--egress", "home", *(["--quiet"] if quiet else []))
+    return int(re.search(r"\d+", out).group(0))
+
+
+def last_json(out: str) -> dict:
+    for line in reversed(out.strip().splitlines()):
+        if line.startswith("{"):
+            return json.loads(line)
+    raise ValueError("no JSON line")
+
+
+def task_status(task: int) -> str:
+    obj, _ = json.JSONDecoder().raw_decode(admin("task", "show", str(task)).lstrip())
+    return obj.get("status", "")
+
+
+def attached(before: str, after: str) -> bool:
+    """The composer gained lines (its media buttons) and none of them says the media is still processing."""
+    seen = set(before.splitlines())
+    new = [line for line in after.splitlines() if line not in seen]
+    return bool(new) and not any(BUSY.search(line) for line in new)
+
+
+def attach(task: int, media: Path, fixed_wait: bool = False, timeout: int = 90) -> None:
+    if not NAME_OK.match(media.name) or media.is_symlink():
+        raise RuntimeError(f"media name not accepted by admin upload: {media.name}")
+    before = last_json(admin("page", str(task))).get("dialog") or ""
+    admin("task", "result", str(task), f"Visual staged for the post: {media.name}", "--attach", str(media))
+    admin("upload", str(task), media.name)
+    if fixed_wait:   # a composer with no readable upload signal (Farcaster)
+        time.sleep(min(60, 15 + 4 * media.stat().st_size / 1e6))
+        return
+    end = time.monotonic() + timeout
+    while not attached(before, last_json(admin("page", str(task))).get("dialog") or ""):
+        if time.monotonic() > end:
+            raise RuntimeError(f"media {media.name} not confirmed in the composer after {timeout} s")
+        time.sleep(3)
+
+
+def prepare(profile: str, goal: str, text: str, media: Path | None = None, target: dict | None = None,
+            trial: bool = False) -> int:
+    """Types `text` into the composer and leaves the task waiting for the person's click. Returns the task number.
+    `trial` checks the whole path and closes the task without asking for a click."""
+    target = target or X
+    if media and not media.is_file():
+        raise BeforeClick(f"media file missing: {media}")
+    task = None
+    try:
+        task = add_task(profile, goal, quiet=not target.get("notify"))
+        page = last_json(admin("jev", str(task), target["compose"], target["wait"], "--keep", "--budget", "60"))
+        if page.get("needs"):
+            raise RuntimeError(f"{target['name']} asks for {page['needs']} in profile {profile}")
+        if target.get("expect"):   # a reply: the window must aim at the right account before anything is typed
+            if target["expect"].lower() not in (last_json(admin("page", str(task))).get("dialog") or "").lower():
+                raise RuntimeError(f"the composer does not show {target['expect']!r}")
+        admin("type", str(task), "-", *(["--field", target["field"]] if target.get("field") else []), stdin=text)
+        if media:
+            attach(task, media, fixed_wait=bool(target.get("fixed_wait")))
+        read = (last_json(admin("page", str(task))).get("field") or {}).get("text", "")
+        if " ".join(read.split()) != " ".join(text.split()):
+            raise RuntimeError(f"text read back differs: {read[:80]!r}")
+        if trial:
+            admin("task", "result", str(task), "trial")
+            admin("task", "set", str(task), "termine", "--detail", "trial: typed and read back, nothing published")
+            return task
+        admin("task", "set", str(task), "a_valider", "--click", target["button"], "--detail",
+              f"{goal}: typed and read back ({len(text)} characters)"
+              + (f", visual {media.name} attached" if media else "") + f": click {target['button']}")
+        return task
+    except Exception as e:
+        if task is not None:
+            try:
+                if trial:
+                    admin("task", "result", str(task), "trial")
+                admin("task", "set", str(task), "termine" if trial else "echec", "--detail", str(e)[:300])
+            except Exception:
+                pass
+        raise BeforeClick(str(e)) from e

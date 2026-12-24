@@ -11,6 +11,8 @@ SHAPES = {
                 '{"type": "cover", "kicker": "...", "title": "..."}, {"type": "point", "number": "1", "total": "5", '
                 '"title": "...", "text": "..."}, {"type": "end", "kicker": "...", "title": "...", "text": "..."}]}',
     "text": '"text": {"text": "post body", "visual": {"kicker": "...", "title": "...", "text": "..."}}',
+    "video": '"video": {"text": "post body", "clips": ["clip-name"], "captions": [["line 1", "line 2"]], '
+             '"end": ["line 1", "line 2"]}',
 }
 
 
@@ -44,6 +46,12 @@ def validate(batch: dict, cfg: dict) -> dict:
             raise common.Refused(f"the batch has no usable \"{fmt}\" post")
         if fmt == "carousel" and not (part.get("slides") and all(s.get("title") for s in part["slides"])):
             raise common.Refused("the carousel needs slides, each with a title")
+        if fmt == "video":
+            clips = part.get("clips")
+            if not clips or any(c not in cfg.get("clips", {}) for c in clips):
+                raise common.Refused(f"the video needs clips among: {', '.join(cfg.get('clips', {})) or '(none declared)'}")
+            if len(part.get("captions") or []) != len(clips):
+                raise common.Refused("the video needs one caption per clip")
     batch.setdefault("topics", {})
     return batch
 
@@ -53,6 +61,7 @@ def media_text(batch: dict, fmt: str) -> str:
     part = batch[fmt]
     items = part.get("slides", []) if fmt == "carousel" else [part.get("visual") or {}]
     words = [" ".join(str(s.get(k, "")) for k in ("kicker", "title", "text")).strip() for s in items]
+    words += [" ".join(map(str, c)) for c in part.get("captions", [])] + [str(x) for x in part.get("end", [])]
     return "\n".join([str(part.get("title", "")), *words]).strip()
 
 
@@ -60,7 +69,7 @@ def findings(cfg: dict, batch: dict, source_text: str) -> dict:
     out = {f: checks.problems(batch[f]["text"], cfg, source_text=source_text) for f in cfg["formats"]}
     for f in cfg["formats"]:
         out[f] += checks.problems(media_text(batch, f), cfg, body=False)
-    for f, more in checks.same_openings({f: batch[f]["text"] for f in cfg["formats"]}).items():
+    for f, more in checks.same_openings({f: batch[f]["text"] for f in cfg["formats"]}, cfg.get("brand", "")).items():
         out[f] += more
     return out
 
@@ -72,9 +81,20 @@ def past_topics(name: str) -> list[str]:
     return out[-30:]
 
 
+def pull_sources(cfg: dict) -> None:
+    """With "pull_sources", source files living in other git checkouts are updated first (fast-forward only)."""
+    if cfg.get("pull_sources"):
+        for folder in {common.path_of(cfg, s).parent for s in cfg.get("sources", [])}:
+            if folder != cfg["folder"]:
+                subprocess.run(["git", "-C", str(folder), "pull", "-q", "--ff-only"], capture_output=True, timeout=60)
+
+
 def write(cfg: dict, rewrite: tuple[str, dict, str] | None = None) -> dict:
     """rewrite = (format, current batch, reason): only that post is replaced."""
+    pull_sources(cfg)
     source_text = common.sources(cfg)
+    if cfg.get("clips"):
+        source_text += "\n\n=== Available clips ===\n" + "\n".join(f"- {k}: {v['shows']}" for k, v in cfg["clips"].items())
     shape = ", ".join(SHAPES[f] for f in cfg["formats"])
     prompt = (f"Write this week's posts for the LinkedIn {cfg.get('kind', 'page')} \"{cfg['name']}\", in "
               f"{cfg.get('language', 'English')}. Answer with one JSON object and nothing around it:\n"
@@ -124,7 +144,7 @@ def generate(name: str, monday: dt.date, batch: dict | None = None, regenerate: 
         targets = [rewrite[0]] if rewrite else cfg["formats"]
         for fmt in targets:
             old = week["posts"].get(fmt, {}) if week else {}
-            if old.get("status") in ("sending", "scheduled") or old.get("replaces"):
+            if old.get("status") in ("sending", "scheduled"):
                 raise common.Refused(f"{name}/{monday}/{fmt} is linked to a Buffer post: use \"reopen\" and \"edit\"")
         if rewrite:
             batch = write(cfg, (rewrite[0], week["batch"], rewrite[1]))
@@ -140,7 +160,10 @@ def generate(name: str, monday: dt.date, batch: dict | None = None, regenerate: 
         posts = dict(week["posts"]) if rewrite else {}
         for fmt, due in zip(cfg["formats"], common.week_slots(cfg, monday)):
             if fmt in targets:
+                replaces = posts.get(fmt, {}).get("replaces")   # its old Buffer draft is deleted once the new one is in
                 posts[fmt] = post_record(cfg, batch, fmt, due, files[fmt])
+                if replaces:
+                    posts[fmt]["replaces"] = replaces
         week = {"week": monday.isoformat(), "folder": folder, "batch": batch, "posts": posts}
         common.write_json(path, week)
         return week
