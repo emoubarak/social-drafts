@@ -39,6 +39,12 @@ class Collect(Sandbox):
                 mock.patch.object(common, "HOME", self.tmp):
             server.collect()   # raised a TypeError: the next date was compared with a week file
 
+    def test_any_task_name_of_the_hub_is_read(self):
+        found = [{"task": "weekly-posts", "ref": "a"}, {"task": "someone-else", "ref": "b"}]
+        with mock.patch.object(server.hub, "command", return_value=["h"]), \
+                mock.patch.object(server.hub, "all_drafts", return_value=found):
+            self.assertEqual(list(server.drafts({"weekly-posts"})), ["a"])
+
     def test_media_path_stays_inside(self):
         self.assertIsNone(server.media_file("../../common.py"))
         self.assertIsNone(server.media_file("a/../x"))

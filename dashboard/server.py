@@ -95,11 +95,11 @@ def utc(s):
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(dt.timezone.utc).isoformat() if s else None
 
 
-def drafts():
+def drafts(tasks):
     """Latest hub draft per post ref (a rewrite makes a new one). Read with the rest, so cached with it."""
     latest = {}
     for b in hub.all_drafts() if hub.command() else []:   # newest first
-        if b.get("task", "").startswith("social-") and b.get("ref") and b["ref"] not in latest:
+        if b.get("task") in tasks and b.get("ref") and b["ref"] not in latest:
             latest[b["ref"]] = b
     return latest
 
@@ -220,7 +220,7 @@ def collect():
     name_of = {ch: n for n, ch in channel_of.items()}
     project_of = {ch: p["id"] for p in reg for ch in p.get("channels", [])}
     try:
-        dr = drafts()
+        dr = drafts({common.task(c, k) for c in accounts_cfg.values() for k in ("drafts", "schedule", "replies", "reply-send")})
     except Exception as e:
         dr, _ = {}, errors.append(f"Approval drafts not readable: {e}")
     try:
@@ -353,7 +353,7 @@ def collect():
             via_x = a["via"] == "browser-agents"
             if a["via"] == "x-api":
                 alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {a['failed']} post(s) failed",
-                               "fix": "Check X, then reopen or rewrite the post"})
+                               "fix": "Check X, then run social-drafts reopen on the post"})
             else:
                 alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {a['failed']} post(s) failed" + ("" if via_x else " in Buffer"),
                                "fix": "See the task in browser-agents" if via_x else "Open Buffer to retry or delete",

@@ -188,6 +188,22 @@ class XApi(Agents):
             x.schedule("lanternfish-x", now=LATE)
         self.assertEqual(len(self.posts_sent()), x.RETRIES + 1)
         self.assertEqual(self.week()["post1"]["status"], "failed")
+        ref = f"lanternfish-x/{WEEK}/post1"
+        approval.reopen(ref)
+        FakeX.status, FakeX.seen = 201, []
+        x.schedule("lanternfish-x", now=LATE)
+        self.assertEqual(FakeX.seen, [])   # needs a new approval
+        self.assertTrue(approval.review(ref, ask=lambda _: "approve", show=lambda _: None))
+        self.run_twice()
+        self.assertEqual(len(self.posts_sent()), 1)
+
+    def test_unknown_outcome_holds_the_next_post(self):
+        FakeX.status = 500
+        self.draft_x(approve=(1, 2))
+        self.run_twice()
+        self.assertEqual(len(self.posts_sent()), 1)
+        done, _ = x.schedule("lanternfish-x", now=LATE, dry_run=True)
+        self.assertIn("waits", done[0])
 
     def test_expired_token_is_refreshed_and_stored(self):
         xapi.save_tokens("lanternfish-x", {"access_token": "old", "refresh_token": "r1", "expires_in": 0})

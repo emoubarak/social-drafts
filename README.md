@@ -224,7 +224,8 @@ confidential app) in `secrets.env`, run `social-drafts x-login <account>` once p
 The same gate applies: only the approved text, bound to its fingerprint, and only if it was approved while the account
 was set to the API. The post is marked `sending` before the request, with an `Idempotency-Key`. A clear refusal (4xx)
 is retried at the next runs, three times at most. Anything else is never retried: check X, then
-`reopen <post> --posted` or `--deleted`.
+`reopen <post> --posted` or `--deleted`; until then no other post of that account goes out. A post given up after
+refusals is `failed`: fix the cause, `reopen` it and approve it again.
 
 ### Farcaster
 

@@ -248,9 +248,11 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
         for path, week in weeks:   # 1. follow the clicks and the retries
             for fmt, post in week["posts"].items():
                 ref = f"{name}/{week['week']}/{fmt}"
+                unknown = post.get("send", {}).get("x", {}).get("state") == "sending"
                 if not post.get("send") or dry_run:
-                    waiting = waiting or post.get("status") == "typed"
+                    waiting = waiting or unknown or post.get("status") == "typed"
                     continue
+                waiting = waiting or unknown
                 if post["send"].get("x", {}).get("state") == "sending":
                     alerts.append(f"{ref}: outcome of an earlier X API send unknown, check X then "
                                   "\"reopen --posted\" or \"reopen --deleted\"")

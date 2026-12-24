@@ -151,6 +151,7 @@ def edit(ref: str, text: str) -> None:
             raise common.Refused("empty text")
         post["text"], post["status"] = text.strip(), "pending"
         post.pop("approval", None)
+        post.pop("api_tries", None)
     _change(ref, ("pending", "rejected", "approved"), apply)
 
 
@@ -161,6 +162,13 @@ def reject(ref: str) -> None:
     _change(ref, ("pending", "approved"), apply)
 
 
+def refused_by_api(post: dict) -> bool:
+    """Given up after clear refusals of the X API, with nothing out anywhere."""
+    send = post.get("send") or {}
+    return bool(post.get("api_tries")) and send.get("x", {}).get("state") == "abandoned" \
+        and not any(s.get("state") in ("published", "to_click") for s in send.values())
+
+
 def reopen(ref: str, deleted: bool = False, posted: bool = False) -> None:
     """Takes a post that reached Buffer back to pending.
 
@@ -169,6 +177,14 @@ def reopen(ref: str, deleted: bool = False, posted: bool = False) -> None:
     outcome). With --posted they state that such a send did reach X: it is recorded as published.
     """
     def apply(cfg, week, fmt, post):
+        if post["status"] == "failed":
+            if not refused_by_api(post):
+                raise common.Refused(f"{ref} is failed: only a post the X API refused can be reopened")
+            post.pop("send")
+            post.pop("api_tries")
+            post["status"] = "pending"
+            post.pop("approval", None)
+            return
         sent = post.get("send", {}).get("x", {})
         if sent.get("state") == "sending":
             if not (deleted or posted):
@@ -191,4 +207,4 @@ def reopen(ref: str, deleted: bool = False, posted: bool = False) -> None:
             post.pop("replaces", None)
         elif old:
             post["replaces"] = old
-    _change(ref, ("sending", "scheduled", "pending"), apply)
+    _change(ref, ("sending", "scheduled", "pending", "failed"), apply)
