@@ -1,8 +1,11 @@
 """The human gate. An approval is tied to a fingerprint of exactly what was shown: any change voids it."""
 import datetime as dt, hashlib, json
 
-import checks, common, generate
+import common, generate
 
+# Values of approval["by"] that mean "approved in the hub". "routines" is the stored value of earlier data, still
+# written so that an older version keeps honouring withdrawals.
+HUB = ("routines", "hub")
 
 def locate(ref: str) -> tuple[dict, str, object, str]:
     """"account/2030-01-07/text" -> (account config, week date, week file, format)."""
@@ -57,9 +60,13 @@ def approve_from_hub(cfg: dict, week: dict, fmt: str, text: str) -> bool:
     post = week["posts"][fmt]
     if not text.strip() or post.get("draft", {}).get("shown") != shown_hash(cfg, week, post):
         return False
+    api = common.publisher(cfg) == "api"
+    if api and post["draft"].get("publisher") != "api":
+        return False   # it was shown as "typed for your click", not as "published by the approval"
     post["text"], post["status"] = text.strip(), "approved"
     post["approval"] = {"hash": fingerprint(cfg, week, fmt), "by": "routines",
-                        "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                        "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                        **({"publisher": "api"} if api else {})}
     return True
 
 
@@ -77,6 +84,11 @@ def describe(ref: str) -> str:
         if post.get("farcaster_text"):
             lines += ["Farcaster text:", post["farcaster_text"], ""]
         lines += [f"file: {p}" for p in media_paths(cfg, week, post)]
+        if common.publisher(cfg) == "api" and post.get("only") != "farcaster":
+            lines += ["", "Approving publishes it: sent through the X API at its slot, no further click. "
+                          "X bills $0.015 a post, $0.200 with a link (checked 2026-12-24)."]
+            if post["files"]:
+                lines += ["It will NOT be sent: it has a visual and the API publisher sends text only."]
         lines += ["", "checks: " + ("; ".join(post.get("findings", [])) or "nothing found")]
         return "\n".join(lines)
     found = generate.findings(cfg, {**week["batch"], **{fmt: {**week["batch"][fmt], "text": post["text"]}}},
@@ -127,7 +139,8 @@ def review(ref: str, ask=input, show=print) -> bool:
         if fingerprint(cfg, week, fmt) != seen:
             raise common.Refused(f"{ref} changed while you were reading it: review it again")
         post["status"] = "approved"
-        post["approval"] = {"hash": seen, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+        post["approval"] = {"hash": seen, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                            **({"publisher": "api"} if common.publisher(cfg) == "api" else {})}
     _change(ref, ("pending", "rejected", "approved"), apply)
     return True
 
@@ -148,13 +161,26 @@ def reject(ref: str) -> None:
     _change(ref, ("pending", "approved"), apply)
 
 
-def reopen(ref: str, deleted: bool = False) -> None:
+def reopen(ref: str, deleted: bool = False, posted: bool = False) -> None:
     """Takes a post that reached Buffer back to pending.
 
     Without --deleted the old Buffer post is remembered: the scheduler replaces it only once it is a draft in Buffer.
-    With --deleted the person states that nothing is left in Buffer.
+    With --deleted the person states that nothing is left in Buffer (or on X, after an X API send of unknown
+    outcome). With --posted they state that such a send did reach X: it is recorded as published.
     """
     def apply(cfg, week, fmt, post):
+        sent = post.get("send", {}).get("x", {})
+        if sent.get("state") == "sending":
+            if not (deleted or posted):
+                raise common.Refused(f"{ref}: the outcome of the last send is unknown. Check X, then run reopen "
+                                     "--posted if the post is there, or reopen --deleted if it is not")
+            if posted:
+                sent["state"], post["status"] = "published", "published"
+                return
+            post.pop("send")
+            post.pop("api_tries", None)
+        elif posted:
+            raise common.Refused(f"{ref}: --posted is only for an X API send of unknown outcome")
         old = post.pop("buffer_post", None) or post.get("replaces")
         if post["status"] == "sending" and not deleted:
             raise common.Refused(f"{ref}: the outcome of the last send is unknown. Check Buffer, delete the post there "

@@ -1,0 +1,6 @@
+name = "social-drafts"
+summary = "Draft social posts per account with a model, and send only what a person approved."
+command = "social-drafts"
+skill = "skills/social-drafts"
+approvals = false
+engine = true

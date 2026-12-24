@@ -1,7 +1,7 @@
 """Schedules approved posts in Buffer (GraphQL API). Nothing else in this project talks to Buffer."""
 import datetime as dt, json, os, shlex, shutil, subprocess, urllib.request
 
-import approval, common
+import approval, common, hub
 
 API = "https://api.buffer.com"
 
@@ -108,6 +108,9 @@ def _schedule(cfg: dict, dry_run: bool, now: dt.datetime) -> tuple[list[str], li
             if post["status"] == "sending":
                 alerts.append(f"{ref}: outcome of an earlier send unknown, check Buffer then \"reopen --deleted\"")
             if post["status"] != "approved":
+                continue
+            if hub.held(cfg, post.get("approval", {}).get("by")):
+                alerts.append(f"{ref}: approved in the hub, which is not configured: not sent")
                 continue
             try:
                 if not approval.is_approved(cfg, week, fmt):

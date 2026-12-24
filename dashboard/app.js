@@ -18,6 +18,7 @@ const STATUS = {
   written: ["idle", "Written", "Written, no draft found in the review queue"],
   missing: ["bad", "Not in Buffer", "Sent to Buffer, but Buffer no longer has it (deleted there?)"],
 };
+const onX = a => a.via === "browser-agents" || a.via === "x-api";
 const FORMAT = {carousel: "Carousel", video: "Video", text: "Text post"};
 const SHOW = [["upcoming", "Upcoming"], ["needs", "Needs you"], ["published", "Published"], ["paused", "Paused"], ["all", "All"]];
 const NEEDS = ["review", "to_click", "failed", "missing"];   // the one definition of "Needs you" for posts
@@ -107,8 +108,8 @@ function postCard(p, showAccount = true) {
   if (p.file) acts.push(`<a class="btn mini" href="${esc(p.file)}" target="_blank" rel="noopener">Open ${p.format === "carousel" ? "PDF" : p.format === "video" ? "video" : "image"}</a>`);
   if (p.status === "review") acts.push(`<a class="btn mini pri" href="${esc(DATA.links.review)}" target="_blank" rel="noopener">Review</a>`);
   if (p.status === "to_click") acts.push(`<a class="btn mini pri" href="${esc(DATA.links.agents)}" target="_blank" rel="noopener">Click ${esc(p.click || "Post")} in browser-agents${p.task ? ` (#${p.task})` : ""}</a>`);
-  if (a.via === "browser-agents" && p.status === "published" && !p.cast_only) acts.push(`<a class="btn mini" href="https://x.com/${esc(a.handle)}" target="_blank" rel="noopener">Open on X</a>`);
-  if (a.via !== "browser-agents" && ["scheduled", "paused", "failed", "published"].includes(p.status)) acts.push(`<a class="btn mini" href="${esc(DATA.links.buffer)}" target="_blank" rel="noopener">Open Buffer</a>`);
+  if (onX(a) && p.status === "published" && !p.cast_only) acts.push(`<a class="btn mini" href="https://x.com/${esc(a.handle)}" target="_blank" rel="noopener">Open on X</a>`);
+  if (!onX(a) && ["scheduled", "paused", "failed", "published"].includes(p.status)) acts.push(`<a class="btn mini" href="${esc(DATA.links.buffer)}" target="_blank" rel="noopener">Open Buffer</a>`);
   const late = p.due && new Date(p.due) < new Date() && !["published", "rejected", "replaced"].includes(p.status);
   return `<article class="post ${cls}">
     <a class="vis" ${p.file ? `href="${esc(p.file)}" target="_blank" rel="noopener"` : ""} aria-label="Open the visual">${vis}</a>
@@ -118,7 +119,7 @@ function postCard(p, showAccount = true) {
         ${p.edited ? `<span class="pill kind" title="You changed the text in the review queue">Edited</span>` : ""}</div>
       ${showAccount ? `<a class="by" href="${href("account", {}, a.id)}">${avatar(a, 18)}${esc(a.name)}<span class="muted"> · ${esc(proj(p.project).name)}</span></a>` : ""}
       ${p.title || p.topic ? `<div class="topic">${esc(p.title || p.topic)}</div>` : ""}
-      ${p.error ? `<div class="err" role="alert">${a.via === "browser-agents" ? "" : "Buffer: "}${esc(p.error)}</div>` : ""}
+      ${p.error ? `<div class="err" role="alert">${onX(a) ? "" : "Buffer: "}${esc(p.error)}</div>` : ""}
       <p class="hook">${esc(head)}</p>
       ${rest.join("\n").trim() ? `<details class="full"><summary>Full text</summary><div class="txt">${esc(rest.join("\n").trim())}</div></details>` : ""}
       <div class="acts">${acts.join("")}</div>
@@ -200,8 +201,9 @@ function vueAccount(r) {
   const facts = [
     ["Project", `<a href="${href("project", {}, p.id)}">${dot(p)}${esc(p.name)}</a>`],
     ["Platform", `${SERVICE[a.service] || esc(a.service)}${a.type ? ` ${esc(a.type)}` : ""} · ${esc(a.handle || "")}`],
-    ["Automation", a.via === "browser-agents" ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.compte)}), typed into X by browser-agents at their slot; you click Post`
-      : a.automated ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.compte)}): ${esc((a.formats || []).map(f => FORMAT[f] || f).join(", "))}` : "None: posts made by hand in Buffer"],
+    ["Automation", a.via === "x-api" ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.account_name)}), published through the X API at their slot once approved`
+      : a.via === "browser-agents" ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.account_name)}), typed into X by browser-agents at their slot; you click Post`
+      : a.automated ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.account_name)}): ${esc((a.formats || []).map(f => FORMAT[f] || f).join(", "))}` : "None: posts made by hand in Buffer"],
     a.automated ? ["Slots", esc(slotsTxt(a)) + " (Paris)"] : null,
     a.tasks?.length ? ["Scheduled tasks", a.tasks.map(esc).join(", ")] : null,
     a.free_slots ? ["Buffer slots", `${a.scheduled} of ${a.free_slots} used`] : null,

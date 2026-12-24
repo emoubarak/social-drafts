@@ -1,10 +1,7 @@
 """Writes the drafts of one week with a language model, renders their media and stores them as pending."""
-import datetime as dt, json, os, re, secrets, shlex, subprocess, tempfile
+import datetime as dt, json, re, secrets, subprocess, tempfile
 
-import checks, common, render
-
-# Any command that reads the prompt on stdin and prints the answer. The default disables every tool and user setting.
-LLM_DEFAULT = 'claude -p --tools "" --setting-sources ""'
+import checks, common, engine, render
 
 SHAPES = {
     "carousel": '"carousel": {"title": "document title", "text": "post body", "slides": ['
@@ -17,15 +14,12 @@ SHAPES = {
 
 
 def llm(prompt: str) -> str:
-    cmd = shlex.split(os.environ.get("SOCIAL_LLM_CMD") or LLM_DEFAULT)
-    with tempfile.TemporaryDirectory() as neutral:   # no project instructions from the current folder
+    """Asks the configured engine, from an empty folder: no project instructions from the current one."""
+    with tempfile.TemporaryDirectory() as neutral:
         try:
-            p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=600, cwd=neutral)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise common.Refused(f"model command did not run: {e}") from None
-    if p.returncode:
-        raise common.Refused(f"{cmd[0]} failed: {(p.stderr or p.stdout)[-300:].strip() or p.returncode}")
-    return p.stdout
+            return engine.ask(common.engine(), prompt, timeout=600, cwd=neutral)
+        except engine.EngineError as error:
+            raise common.Refused(f"model: {error}") from None
 
 
 def parse(answer: str, cfg: dict) -> dict:

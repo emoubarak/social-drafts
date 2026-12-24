@@ -1,10 +1,9 @@
 """X, Farcaster, replies and the approval hub with a fake browser-agents: nothing is opened, nothing is published."""
 import datetime as dt, json, re, time, unittest
-from pathlib import Path
 from unittest import mock
 
-from helpers import ROOT, WEEK, Sandbox, approval, buffer, common
-import agents, farcaster, replies, routines_gate, x  # noqa: E402
+from helpers import ROOT, WEEK, Sandbox, approval, common
+import agents, farcaster, replies, hub, x  # noqa: E402
 
 LATE = dt.datetime(2030, 1, 20, tzinfo=dt.timezone.utc)
 BATCH = {"posts": [{"text": "One owner per conversation.", "topic": "owner"}, {"text": "Read the open list.", "topic": "list"}]}
@@ -51,6 +50,11 @@ class Agents(Sandbox):
 
     def week(self):
         return json.loads(common.week_file("lanternfish-x", WEEK.isoformat()).read_text())["posts"]
+
+    def with_hub(self):
+        p = mock.patch.dict("os.environ", {"SOCIAL_HUB_CMD": "fake-hub"})
+        p.start()
+        self.addCleanup(p.stop)
 
     def draft_x(self, approve=(1,)):
         x.generate_week("lanternfish-x", WEEK, json.loads(json.dumps(BATCH)))
@@ -140,9 +144,9 @@ class XPosts(Agents):
         for value, words in ((False, "you make the final click yourself"), (True, "approval is your final click")):
             self.account(auto_click=value, approval="routines")
             x.generate_week("lanternfish-x", WEEK, json.loads(json.dumps(BATCH)), regenerate=True)
-            with mock.patch.dict("os.environ", {"ROUTINES_PASSAGE": str(self.tmp / "p")}):
-                drafts = routines_gate.week_drafts(common.account("lanternfish-x"), WEEK.isoformat())
-            self.assertIn(words, drafts[0]["contexte"])
+            with mock.patch.dict("os.environ", {"DRAFTS_DIR": str(self.tmp / "p")}):
+                drafts = hub.week_drafts(common.account("lanternfish-x"), WEEK.isoformat())
+            self.assertIn(words, drafts[0]["context"])
 
     def test_posts_and_casts_are_not_clicked_by_default(self):
         self.account(farcaster={"handle": "l", "bytes": 1024, "link": "https://example.com"},
@@ -158,23 +162,24 @@ class XPosts(Agents):
 class Hub(Agents):
     def setUp(self):
         super().setUp()
+        self.with_hub()
         self.account(approval="routines")
         self.draft_x(approve=())
         self.drafts = self.deposit("p1")
 
     def deposit(self, run):
-        with mock.patch.dict("os.environ", {"ROUTINES_PASSAGE": str(self.tmp / run)}):
+        with mock.patch.dict("os.environ", {"DRAFTS_DIR": str(self.tmp / run)}):
             (self.tmp / run).mkdir(exist_ok=True)
-            out = routines_gate.week_drafts(common.account("lanternfish-x"), WEEK.isoformat())
-            routines_gate.deposit([dict(d) for d in out], "summary")
+            out = hub.week_drafts(common.account("lanternfish-x"), WEEK.isoformat())
+            hub.deposit([dict(d) for d in out], "summary")
         return out
 
     def valid(self, text):
-        d = {**self.drafts[0], "texte": text, "passage": "p1", "id": 1, "statut": "valide"}
-        return lambda *a: json.dumps([d]) if a[0] == "valides" else ""
+        d = {**self.drafts[0], "text": text, "run": "p1", "id": 1, "status": "approved"}
+        return lambda *a: json.dumps([d]) if "approved" in a else ""
 
     def test_edited_and_approved_in_the_hub(self):
-        with mock.patch.object(routines_gate, "call", self.valid("The corrected text.")):
+        with mock.patch.object(hub, "call", self.valid("The corrected text.")):
             x.schedule("lanternfish-x", now=LATE)
         self.assertEqual(self.admin.typed, "The corrected text.")
 
@@ -183,19 +188,19 @@ class Hub(Agents):
         week = json.loads(path.read_text())
         week["posts"]["post1"]["draft"]["shown"] = "another"
         common.write_json(path, week)
-        with mock.patch.object(routines_gate, "call", self.valid("Text.")):
+        with mock.patch.object(hub, "call", self.valid("Text.")):
             x.schedule("lanternfish-x", now=LATE)
         self.assertEqual(self.admin.calls, [])
 
 
     def sync(self, call):
-        with mock.patch.object(routines_gate, "call", call):
-            routines_gate.import_approvals(common.account("lanternfish-x"))
+        with mock.patch.object(hub, "call", call):
+            hub.import_approvals(common.account("lanternfish-x"))
         return self.week()["post1"]["status"]
 
     def test_deposit_writes_the_run_folder(self):
-        self.assertEqual(len(json.loads((self.tmp / "p1/brouillons.json").read_text())), 2)
-        self.assertEqual((self.tmp / "p1/resultat.md").read_text(), "summary")
+        self.assertEqual(len(json.loads((self.tmp / "p1/drafts.json").read_text())), 2)
+        self.assertEqual((self.tmp / "p1/result.md").read_text(), "summary")
 
     def test_approval_of_an_older_run_is_ignored(self):
         old = self.valid("Old text.")
@@ -212,9 +217,9 @@ class Hub(Agents):
         self.assertEqual(self.sync(lambda *a: "[]"), "pending")
 
     def test_manual_generate_keeps_the_waiting_draft(self):
-        with mock.patch.dict("os.environ", {"ROUTINES_PASSAGE": ""}):
-            self.assertEqual(routines_gate.week_drafts(common.account("lanternfish-x"), WEEK.isoformat()), [])
-        self.assertEqual(self.week()["post1"]["draft"]["passage"], "p1")
+        with mock.patch.dict("os.environ", {"DRAFTS_DIR": ""}):
+            self.assertEqual(hub.week_drafts(common.account("lanternfish-x"), WEEK.isoformat()), [])
+        self.assertEqual(self.week()["post1"]["draft"]["run"], "p1")
 
 
 class Replies(Agents):
@@ -243,6 +248,8 @@ class Replies(Agents):
         self.assertNotIn("type", [c[0] for c in self.admin.calls])
 
     def auto(self, value=True, **more):
+        if more.get("approval"):
+            self.with_hub()
         self.account(replies={"accounts": [{"handle": "other"}], "read_profile": "r", "auto_click": value}, **more)
         p = mock.patch.object(agents.time, "sleep", lambda s: None)
         p.start()
@@ -274,14 +281,14 @@ class Replies(Agents):
     def test_auto_click_marks_the_hub_draft_published(self):
         self.auto(approval="routines")
         calls = []
-        draft = {"ref": self.ref, "texte": "A reply.", "statut": "valide", "passage": "p1", "id": 1}
+        draft = {"ref": self.ref, "text": "A reply.", "status": "approved", "run": "p1", "id": 1}
 
-        def hub(*a):
+        def fake(*a):
             calls.append(a)
-            return json.dumps([draft]) if a[0] == "attente" else ""
-        with mock.patch.object(routines_gate, "call", hub):
+            return json.dumps([draft]) if "open" in a else ""
+        with mock.patch.object(hub, "call", fake):
             replies.send("lanternfish-x")
-        self.assertEqual([c[0] for c in calls], ["attente", "publie"])
+        self.assertEqual([c[1] for c in calls], ["list", "publish"])
 
     def test_unconfirmed_click_is_left_to_the_person(self):
         self.auto()
@@ -323,14 +330,15 @@ class Replies(Agents):
                     mock.patch.object(replies, "parse_posts", return_value=[post]), \
                     mock.patch.object(replies.generate, "llm", return_value=answer):
                 drafts, _ = replies.draft("lanternfish-x", trial=True)
-            self.assertIn(words, drafts[0]["contexte"])
+            self.assertIn(words, drafts[0]["context"])
 
     def test_reply_withdrawn_in_the_hub_is_not_sent(self):
+        self.with_hub()
         self.account(approval="routines")
         state = replies.load("lanternfish-x")
         state["drafts"][self.ref].update(status="approved", by="routines")
         common.write_json(replies.state_file("lanternfish-x"), state)
-        with mock.patch.object(routines_gate, "call", lambda *a: "[]"):
+        with mock.patch.object(hub, "call", lambda *a: "[]"):
             self.assertEqual(replies.send("lanternfish-x"), ([], []))
         self.assertEqual(self.admin.calls, [])
 

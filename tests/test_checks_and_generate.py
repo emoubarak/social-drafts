@@ -1,7 +1,7 @@
-import json, shutil, sys, unittest
+import json, sys, unittest
 from unittest import mock
 
-from helpers import ROOT, WEEK, Sandbox, common, example, generate, render
+from helpers import WEEK, Sandbox, common, example, generate, render
 import checks
 
 

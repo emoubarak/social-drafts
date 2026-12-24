@@ -9,7 +9,7 @@ daily cap, one reply per account per day, one reply prepared per run.
 import datetime as dt, json, re, time, urllib.parse
 from pathlib import Path
 
-import agents, common, generate, routines_gate, x
+import agents, approval, common, generate, hub, x
 
 X_EPOCH = 1288834974657   # ms: an X post id holds its date
 CUT = re.compile(r"\n(?:Search filters|You might like|Today’s News|Trending now|Who to follow)\n")
@@ -152,18 +152,18 @@ def draft(name: str, trial: bool = False) -> tuple[list[dict], str]:
     if bad:
         good, bad = sort(generate.llm(prompt + "\n\nFix these problems or drop those replies:\n" + "\n".join(bad)
                                       + "\nFirst version:\n" + answer))
-    after = (f"Once approved it is posted under the post by the script: the approval is your click on \"Reply\". "
+    after = ("Once approved it is posted under the post by the script: the approval is your click on \"Reply\". "
              if r.get("auto_click") is True else
              "Once approved it is typed under the post, then you click \"Reply\" yourself. ")
     drafts = []
     for p in good[:room]:
         ref = f"{name}/reply/{p['account']}/{p['id']}"
         link = f"https://x.com/{p['account']}/status/{p['id']}"
-        drafts.append({"titre": f"{cfg['name']} reply to @{p['account']}: {' '.join(p['text'].split())}"[:110],
-                       "contexte": f"Reply of @{cfg['handle']} under this post of @{p['account']} ({who[p['account']]}):\n\n"
+        drafts.append({"title": f"{cfg['name']} reply to @{p['account']}: {' '.join(p['text'].split())}"[:110],
+                       "context": f"Reply of @{cfg['handle']} under this post of @{p['account']} ({who[p['account']]}):\n\n"
                                    f"{p['text']}\n\nWhy: {p['why']}\n\n{after}Dropped when the post is older than {r.get('drop_after_hours', 6)} h. "
                                    "Images and videos of the post were not seen: open it first.",
-                       "texte": p["reply"], "lien": link, "plateforme": "x", "ref": ref, "nature": "reply"})
+                       "text": p["reply"], "link": link, "platform": "x", "ref": ref, "kind": "reply"})
     if not trial:
         with common.lock(name):
             state = load(name)
@@ -172,14 +172,14 @@ def draft(name: str, trial: bool = False) -> tuple[list[dict], str]:
                 state["seen"][p["id"]] = {"at": now, "account": p["account"],
                                           **({"text": written[p["id"]]} if p["id"] in written else {})}
             for d in drafts:
-                state["drafts"][d["ref"]] = {"text": d["texte"], "status": "pending", "context": d["contexte"], "link": d["lien"]}
+                state["drafts"][d["ref"]] = {"text": d["text"], "status": "pending", "context": d["context"], "link": d["link"]}
             common.write_json(state_file(name), state)
     return finish(drafts, f"{len(posts)} posts read, {len(candidates)} recent and new, {len(drafts)} replies drafted.", trial)
 
 
 def finish(drafts: list, summary: str, trial: bool = False) -> tuple[list[dict], str]:
     if not trial:
-        routines_gate.deposit([dict(d) for d in drafts], summary)
+        hub.deposit([dict(d) for d in drafts], summary)
     return drafts, summary
 
 
@@ -205,9 +205,9 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
     one post."""
     cfg = common.account(name)
     r, task_id = cfg["replies"], common.task(cfg, "replies")
-    hub = routines_gate.enabled(cfg) and not dry_run
+    live = hub.enabled(cfg) and not dry_run
     words = agents.approval_words(r)
-    queue = routines_gate.waiting(task_id) if hub else {}
+    queue = hub.waiting(task_id) if live else {}
     done, alerts = [], []
     with common.lock(name):
         state = load(name)
@@ -221,7 +221,7 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
             if ref in drafts:
                 drafts[ref]["status"] = "rejected"
             if ref in queue:
-                routines_gate.reject(task_id, queue[ref])
+                hub.reject(task_id, queue[ref])
 
         for ref, s in sends.items():   # 1. what waited for the click
             if s["state"] != "to_click" or dry_run:
@@ -230,7 +230,7 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
             if status == "termine":
                 s["state"] = "published"
                 if ref in queue:
-                    routines_gate.published(task_id, queue[ref], s["link"])
+                    hub.published(task_id, queue[ref], s["link"])
                 done.append(f"{ref} replied")
             elif status in ("echec", "annulee"):
                 s["state"] = "abandoned"
@@ -242,13 +242,13 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
                 drop(ref)
                 done.append(f"{ref}: dropped, the post is too old")
         for ref, d in queue.items():   # 2. the hub's approvals
-            if d.get("statut") == "valide" and ref.startswith(f"{name}/reply/") and ref not in sends:
-                entry = drafts.setdefault(ref, {"link": d.get("lien", ""), "context": d.get("contexte", "")})
+            if d["status"] == "approved" and ref.startswith(f"{name}/reply/") and ref not in sends:
+                entry = drafts.setdefault(ref, {"link": d.get("link", ""), "context": d.get("context", "")})
                 if entry.get("status") != "rejected":
-                    entry.update(text=d["texte"], status="approved", by="routines")
+                    entry.update(text=d["text"], status="approved", by="routines")
         for ref, entry in drafts.items():   # withdrawn or rejected in the hub since
-            if hub and entry.get("by") == "routines" and entry["status"] == "approved" and ref not in sends \
-                    and queue.get(ref, {}).get("statut") != "valide":
+            if live and entry.get("by") in approval.HUB and entry["status"] == "approved" and ref not in sends \
+                    and queue.get(ref, {}).get("status") != "approved":
                 entry["status"] = "pending"
         save()
         for ref in sorted(set(drafts) | {k for k in queue if k.startswith(f"{name}/reply/")}):
@@ -263,6 +263,9 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
                 continue
             d = drafts.get(ref)
             if not d or d["status"] != "approved":
+                continue
+            if hub.held(cfg, d.get("by")):
+                alerts.append(f"{ref}: approved in the hub, which is not configured: not sent")
                 continue
             if dry_run:
                 done.append(f"(dry run) {ref} would be typed now")
@@ -291,7 +294,7 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
                     pass   # unread: the next run settles it
             if status == "termine":
                 if ref in queue:   # first: if the hub fails, the next run settles the send again
-                    routines_gate.published(task_id, queue[ref], link)
+                    hub.published(task_id, queue[ref], link)
                 sends[ref]["state"] = "published"
                 save()
                 done.append(f"{ref} replied (task #{task})")

@@ -1,7 +1,7 @@
-import json, sys, unittest
+import sys, unittest
 from unittest import mock
 
-from helpers import ROOT, WEEK, Sandbox, buffer, common
+from helpers import ROOT, Sandbox, common
 sys.path.insert(0, str(ROOT / "dashboard"))
 import server  # noqa: E402
 
@@ -29,6 +29,15 @@ class Collect(Sandbox):
             d = server.collect()
         self.assertEqual(sorted(p["format"] for p in d["posts"]), ["carousel", "text"])
         self.assertTrue(all(p["cover"] for p in d["posts"]))
+
+    def test_scheduled_linkedin_account_needs_no_hub(self):
+        self.draft()
+        self.approve()
+        self.schedule()
+        with mock.patch.object(server.buffer, "call", lambda q, v: {"data": {"channels": [
+                {"id": "chan", "name": "l", "displayName": "L", "service": "linkedin"}], "posts": {"edges": []}}}), \
+                mock.patch.object(common, "HOME", self.tmp):
+            server.collect()   # raised a TypeError: the next date was compared with a week file
 
     def test_media_path_stays_inside(self):
         self.assertIsNone(server.media_file("../../common.py"))

@@ -1,10 +1,10 @@
 """X accounts ("platform": "x"): a week of short posts written from the account's documents, then each approved post
 typed into X (and Farcaster) by browser-agents at its slot. The final click is the person's own, unless the account
-sets "auto_click": true: the approval then stands for that click."""
+sets "auto_click": true: the approval then stands for that click. An account with "x_publisher": "api" sends the X post
+through the official API instead: there the approval is the publication."""
 import datetime as dt, json, re, secrets, shutil, subprocess
-from pathlib import Path
 
-import agents, approval, checks, common, farcaster, generate, routines_gate
+import agents, approval, checks, common, farcaster, generate, hub, xapi
 
 EARLY = dt.timedelta(minutes=30)   # prepared by the first hourly run less than 30 minutes before the slot
 RETRIES = 3                        # Farcaster preparation that failed before the click
@@ -164,7 +164,9 @@ def settle(post: dict, ref: str, done: list, alerts: list) -> bool:
             s["state"] = "abandoned"
             alerts.append(f"{ref}: browser-agents task #{s['task']} ({platform}) ended {status}, nothing was posted")
     states = [s["state"] for s in post.get("send", {}).values()]
-    if "to_click" in states:
+    if "sending" in states:
+        post["status"] = "sending"   # X API, outcome unknown: a person decides
+    elif "to_click" in states:
         post["status"] = "typed"
     elif states:
         post["status"] = "published" if "published" in states else "approved" if "retry" in states else "failed"
@@ -203,13 +205,42 @@ def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list, 
     done.append(typed(ref, "Farcaster", "Cast", task, agents.approval_words(cfg)))
 
 
+def publish_api(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list, save) -> bool:
+    """Sends one approved post through the X API. True when it is out. "sending" is written before the call, so that
+    nothing can send it twice: only a definite refusal takes it back to approved, a few times."""
+    post["send"], post["status"] = {"x": {"task": None, "state": "sending"}}, "sending"
+    save()
+    try:
+        ident = xapi.post(cfg["id"], post["text"], f"{ref.replace('/', '-')}-{post['approval']['hash'][:32]}")
+    except xapi.NotPosted as error:
+        tries = post.get("api_tries", 0) + 1
+        post["api_tries"] = tries
+        if tries > RETRIES:
+            post["send"]["x"]["state"], post["status"] = "abandoned", "failed"
+        else:
+            del post["send"]
+            post["status"] = "approved"
+        save()
+        alerts.append(f"{ref}: not published on X ({error})" + ("" if tries > RETRIES else ", retried at the next run"))
+        return False
+    except Exception as error:
+        alerts.append(f"{ref}: {error}. Never retried: check X, then run reopen --posted or --deleted")
+        return False
+    post["send"]["x"] = {"task": None, "state": "published", "id": ident}
+    post["status"] = "published"
+    post.pop("api_tries", None)
+    save()
+    done.append(f"{ref} published on X through the API (post {ident})")
+    return True
+
+
 def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -> tuple[list[str], list[str]]:
     """Prepares at most one due, approved post. Returns (done, alerts)."""
     cfg = common.account(name)
     now = now or dt.datetime.now(dt.timezone.utc)
-    hub = routines_gate.enabled(cfg) and not dry_run
     words = agents.approval_words(cfg)
-    drafts = routines_gate.import_approvals(cfg) if hub else {}
+    api = common.publisher(cfg) == "api"
+    drafts = hub.import_approvals(cfg) if hub.enabled(cfg) and not dry_run else {}
     done, alerts = [], []
     with common.lock(name):
         weeks = [(p, json.loads(p.read_text())) for p in common.weeks(name)]
@@ -220,14 +251,26 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
                 if not post.get("send") or dry_run:
                     waiting = waiting or post.get("status") == "typed"
                     continue
+                if post["send"].get("x", {}).get("state") == "sending":
+                    alerts.append(f"{ref}: outcome of an earlier X API send unknown, check X then "
+                                  "\"reopen --posted\" or \"reopen --deleted\"")
                 if post["send"].get("farcaster", {}).get("state") == "retry":
+                    states = [s.get("state") for s in post["send"].values()]
+                    if "to_click" not in states and "published" not in states:   # nothing is out yet
+                        if post["status"] in ("pending", "rejected"):
+                            continue   # edited or refused since: nothing goes out without a new approval
+                        if post["status"] == "approved" and (not approval.is_approved(cfg, week, fmt)
+                                                             or hub.held(cfg, post["approval"].get("by"))):
+                            continue
                     cast(cfg, week, post, ref, done, alerts, lambda: common.write_json(path, week))
                 waiting = settle(post, ref, done, alerts) or waiting
                 draft = drafts.get(post.get("draft", {}).get("ref", ""))
                 if draft and post["status"] == "published":
                     x_done = post["send"].get("x", {}).get("state") == "published"
                     link = f"https://x.com/{cfg['handle']}" if x_done else f"https://farcaster.xyz/{cfg['farcaster']['handle']}"
-                    routines_gate.published(common.task(cfg, "drafts"), draft, link)
+                    if post["send"].get("x", {}).get("id"):
+                        link = f"https://x.com/{cfg['handle']}/status/{post['send']['x']['id']}"
+                    hub.published(common.task(cfg, "drafts"), draft, link)
                 common.write_json(path, week)
         for path, week in weeks:   # 2. one post at a time, never two in a row
             for fmt, post in week["posts"].items():
@@ -241,14 +284,34 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
                         post.pop("approval", None)
                         common.write_json(path, week)
                     continue
+                if hub.held(cfg, post["approval"].get("by")):
+                    alerts.append(f"{ref}: approved in the hub, which is not configured: not sent")
+                    continue
+                by_api = api and post.get("only") != "farcaster"
+                if by_api and post["approval"].get("publisher") != "api":
+                    alerts.append(f"{ref}: approved before the account switched to the X API, back to pending")
+                    if not dry_run:
+                        post["status"] = "pending"
+                        post.pop("approval", None)
+                        common.write_json(path, week)
+                    continue
+                if by_api and post["files"]:
+                    alerts.append(f"{ref}: has a visual and the X API publisher sends text only: not sent (use the "
+                                  "browser publisher for this account, or remove the visual)")
+                    continue
                 if waiting:
                     done.append(f"{ref} waits: the previous post of @{cfg['handle']} is not posted yet")
                     return done, alerts
                 if dry_run:
-                    done.append(f"(dry run) {ref} would be typed now ({len(post['text'])} characters)")
+                    how = "published through the X API" if by_api else "typed"
+                    done.append(f"(dry run) {ref} would be {how} now ({len(post['text'])} characters)")
                     return done, alerts
-                post["send"], post["status"] = {}, "typed"
-                if post.get("only") != "farcaster":
+                if by_api:
+                    if not publish_api(cfg, week, post, ref, done, alerts, lambda: common.write_json(path, week)):
+                        return done, alerts
+                else:
+                    post["send"], post["status"] = {}, "typed"
+                if not by_api and post.get("only") != "farcaster":
                     post["send"]["x"] = {"task": None, "state": "preparing"}
                     common.write_json(path, week)   # written before anything opens: never prepared twice
                     media = approval.media_paths(cfg, week, post)
@@ -266,7 +329,7 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
                     common.write_json(path, week)
                 if cfg.get("farcaster"):
                     cast(cfg, week, post, ref, done, alerts, lambda: common.write_json(path, week))
-                if cfg.get("farcaster") or words:
+                if cfg.get("farcaster") or words and not by_api:
                     settle(post, ref, [] if words else done, alerts)   # with auto_click `typed` already said it
                 common.write_json(path, week)
                 return done, alerts

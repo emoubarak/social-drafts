@@ -5,6 +5,13 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+# Tests never see the settings of the machine that runs them.
+for _name in ("SOCIAL_HOME", "SOCIAL_HUB_CMD", "SOCIAL_ROUTINES", "SOCIAL_LLM_CMD", "SOCIAL_AGENTS_CMD",
+              "SOCIAL_CHECK_CMD", "SOCIAL_ENV_FILES", "DRAFTS_DIR",
+              "SOCIAL_ACCOUNTS", "SOCIAL_DATA", "SOCIAL_PUBLIC", "SOCIAL_CACHE"):
+    os.environ.pop(_name, None)
+os.environ["SOCIAL_DRAFTS_HOME"] = str(ROOT)
+os.environ["SOCIAL_DRAFTS_CONFIG"] = os.devnull + ".none"
 import approval, buffer, common, generate, render  # noqa: E402
 
 WEEK = dt.date(2030, 1, 7)
@@ -76,3 +83,4 @@ class Sandbox(unittest.TestCase):
 
     def schedule(self, name="lanternfish", **kw):
         return buffer.schedule(name, now=NOW, **kw)
+

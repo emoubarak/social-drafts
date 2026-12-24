@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # also under python3 -I
 
-import approval, buffer, common, generate, replies, routines_gate, x
+import approval, buffer, common, generate, hub, migrate, replies, service, x, xapi
 
 
 def cmd_generate(a):
@@ -23,9 +23,9 @@ def cmd_generate(a):
         week = generate.generate(a.account, monday, batch, a.regenerate, tuple(a.rewrite) if a.rewrite else None)
     for fmt, post in week["posts"].items():
         print(f"{a.account}/{week['week']}/{fmt}  [{post['status']}]  {len(post['text'])} characters")
-    if routines_gate.enabled(cfg):
-        drafts = routines_gate.week_drafts(cfg, week["week"])
-        routines_gate.deposit(drafts, f"{len(drafts)} posts drafted for {cfg['name']}, week of {week['week']}. "
+    if hub.wants(cfg):
+        drafts = hub.week_drafts(cfg, week["week"])
+        hub.deposit(drafts, f"{len(drafts)} posts drafted for {cfg['name']}, week of {week['week']}. "
                                       "Nothing goes out before approval.")
 
 
@@ -79,13 +79,13 @@ def cmd_reject(a):
 
 
 def cmd_reopen(a):
-    approval.reopen(a.post, a.deleted)
+    approval.reopen(a.post, a.deleted, a.posted)
     print("Pending again.")
 
 
 def report(done, alerts, empty):
     print("\n".join(done) or empty)
-    routines_gate.result("\n".join(done + alerts) or empty)
+    hub.result("\n".join(done + alerts) or empty)
     for line in alerts:
         print("ATTENTION:", line, file=sys.stderr)
     return 1 if alerts else 0
@@ -95,20 +95,20 @@ def cmd_schedule(a):
     cfg = common.account(a.account)
     if cfg.get("platform") == "x":
         return report(*x.schedule(a.account, a.dry_run), "Nothing to prepare.")
-    drafts = routines_gate.import_approvals(cfg) if routines_gate.enabled(cfg) and not a.dry_run else {}
+    drafts = hub.import_approvals(cfg) if hub.enabled(cfg) and not a.dry_run else {}
     done, alerts = buffer.schedule(a.account, a.dry_run)
     for path in common.weeks(a.account) if drafts else []:
         for post in json.loads(path.read_text())["posts"].values():
             draft = drafts.get(post.get("draft", {}).get("ref", ""))
             if draft and post["status"] == "scheduled":
-                routines_gate.published(common.task(cfg, "drafts"), draft, "https://publish.buffer.com/")
+                hub.published(common.task(cfg, "drafts"), draft, "https://publish.buffer.com/")
     return report(done, alerts, "Nothing to schedule.")
 
 
 def cmd_replies(a):
     drafts, summary = replies.draft(a.account, a.trial)
     for d in drafts:
-        print("---", d["lien"], "\n=>", d["texte"])
+        print("---", d["link"], "\n=>", d["text"])
     print(summary)
 
 
@@ -116,9 +116,21 @@ def cmd_reply_send(a):
     return report(*replies.send(a.account, a.dry_run), "Nothing to prepare.")
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    sub = ap.add_subparsers(required=True)
+def cmd_x_login(a):
+    cfg = common.account(a.account)
+    if cfg.get("platform") != "x":
+        raise common.Refused(f"{a.account} is not an X account")
+    if not sys.stdin.isatty():
+        raise common.Refused("connecting an account needs a person at a terminal")
+    with common.lock(cfg["id"]):
+        xapi.login(cfg["id"])
+    print("Connected." + ("" if common.publisher(cfg) == "api" else
+                          ' The account still publishes through the browser: set "x_publisher": "api" to use the API.'))
+
+
+def main(argv=None, prog=None) -> int:
+    ap = argparse.ArgumentParser(prog=prog, description=__doc__)
+    sub = ap.add_subparsers(dest="command", required=True, metavar="verb")
 
     def command(name, func, help_, *positional):
         p = sub.add_parser(name, help=help_)
@@ -141,14 +153,22 @@ def main(argv=None) -> int:
     p.add_argument("--file", help="read the new text from a file instead of $EDITOR")
     command("reject", cmd_reject, "refuse a draft", "post")
     p = command("reopen", cmd_reopen, "take a sent post back to pending", "post")
-    p.add_argument("--deleted", action="store_true", help="you removed the post from Buffer yourself")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--deleted", action="store_true", help="the post is not in Buffer (or on X): you checked")
+    g.add_argument("--posted", action="store_true", help="an X API send of unknown outcome did reach X: you checked")
     p = command("replies", cmd_replies, "draft replies under recent posts of the named accounts", "account")
     p.add_argument("--trial", action="store_true", help="read and draft, keep nothing")
     p = command("reply-send", cmd_reply_send, "type one approved reply under its post (you click Reply, unless replies.auto_click)", "account")
     p.add_argument("--dry-run", action="store_true")
     p = command("schedule", cmd_schedule, "send approved posts (Buffer, or typed into X at their slot)", "account")
     p.add_argument("--dry-run", action="store_true", help="show the slots, no network call, nothing written")
+    command("x-login", cmd_x_login, "connect an account that publishes through the official X API (interactive)", "account")
+    migrate.add_verb(sub)
+    service.add_verbs(sub)
     a = ap.parse_args(argv)
+    code = service.run(a)
+    if code is not None:
+        return code
     try:
         return a.func(a) or 0
     except common.Refused as e:

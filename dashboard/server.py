@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE.parent))
 import agents  # noqa: E402
 import buffer  # noqa: E402
 import common  # noqa: E402
+import hub  # noqa: E402
 
 FREE_SLOTS = int(os.environ.get("SOCIAL_BUFFER_SLOTS") or 10)   # scheduled posts per channel on the free plan
 CACHE = Path(os.environ.get("SOCIAL_CACHE") or common.DATA / "cache")
@@ -94,30 +95,17 @@ def utc(s):
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(dt.timezone.utc).isoformat() if s else None
 
 
-def hub():
-    """The approval hub's module (read only), or None."""
-    path = os.environ.get("SOCIAL_ROUTINES")
-    if not path:
-        return None
-    folder = str(Path(path).parent)
-    if folder not in sys.path:
-        sys.path.append(folder)
-    import routines  # noqa: E402
-    return routines
-
-
 def drafts():
-    """Latest hub draft per post ref (a rewrite makes a new one)."""
-    latest, r = {}, hub()
-    for b in r.brouillons_tous() if r else []:   # newest first
-        if b.get("tache", "").startswith("social-") and b.get("ref") and b["ref"] not in latest:
+    """Latest hub draft per post ref (a rewrite makes a new one). Read with the rest, so cached with it."""
+    latest = {}
+    for b in hub.all_drafts() if hub.command() else []:   # newest first
+        if b.get("task", "").startswith("social-") and b.get("ref") and b["ref"] not in latest:
             latest[b["ref"]] = b
     return latest
 
 
 def paused_tasks():
-    r = hub()
-    return set(r.etat().get("pauses", {})) if r else set()
+    return hub.paused() if hub.command() else set()
 
 
 def cache_file(name, url, size):
@@ -155,7 +143,7 @@ def local_status(draft, post, with_hub):
     if post.get("status") in ("sending", "published", "failed"):
         return "scheduled" if post["status"] == "sending" else post["status"]
     if draft:
-        return {"a_valider": "review", "valide": "approved", "rejete": "rejected", "publie": "scheduled"}.get(draft.get("statut"), "review")
+        return {"approved": "approved", "rejected": "rejected", "published": "scheduled"}.get(draft.get("status"), "review")
     if post.get("status") in ("approved", "rejected", "scheduled"):
         return post["status"]
     return "written" if with_hub else "review"
@@ -167,6 +155,8 @@ def status_x(draft, post, with_hub=False):
     states = [s.get("state") for s in send.values()]
     if not states:
         return local_status(draft, post, with_hub)
+    if "sending" in states:
+        return "failed"   # X API, outcome unknown: needs a person
     if "to_click" in states:
         return "to_click"
     if "published" in states:
@@ -193,6 +183,15 @@ def live_send(post, task_status):
     return out, checked
 
 
+def x_error(post):
+    state = (post.get("send") or {}).get("x", {})
+    if state.get("state") == "sending":
+        return "Outcome of the X API send unknown: check X, then run social-drafts reopen <post> --posted or --deleted"
+    if state.get("state") == "abandoned" and post.get("api_tries"):
+        return "The X API refused the post"
+    return "browser-agents task ended without the post"
+
+
 def click_of(post):
     """Which button waits for the person: (button, browser-agents task)."""
     send = post.get("send") or {}
@@ -204,7 +203,7 @@ def click_of(post):
 
 def waiting_drafts(latest, tasks, refs):
     """Hub drafts of these tasks that no week of the store knows (replies under other accounts)."""
-    return sum(b.get("statut") == "a_valider" and b.get("tache") in tasks and ref not in refs for ref, b in latest.items())
+    return sum(b.get("status") == "pending" and b.get("task") in tasks and ref not in refs for ref, b in latest.items())
 
 
 def collect():
@@ -255,12 +254,13 @@ def collect():
         except Exception as e:
             buffer_ok, _ = False, errors.append(f"Buffer posts of {ch.get('displayName')} not readable ({e})")
     channels = channels + [{"id": channel_of[n], "name": c.get("handle", n), "displayName": c.get("name", n),
-                            "service": "twitter", "type": "", "via": "browser-agents"}
+                            "service": "twitter", "type": "",
+                            "via": "x-api" if common.publisher(c) == "api" else "browser-agents"}
                            for n, c in accounts_cfg.items() if c.get("platform") == "x"]
     posts, used, current = [], set(), {}
     for name, c in accounts_cfg.items():
         is_x = c.get("platform") == "x"
-        with_hub = c.get("approval") == "routines"
+        with_hub = hub.enabled(c)
         for wf in reversed(common.weeks(name)):
             week = read_json(wf, {})
             for fmt, post in week.get("posts", {}).items():
@@ -287,10 +287,11 @@ def collect():
                     "ref": ref, "account": channel_of[name], "format": kind, "topic": topic,
                     "title": post.get("title", "") if fmt == "carousel" else "", "status": status,
                     "due": utc((bp or {}).get("dueAt") or post.get("scheduled_for") or post.get("due")),
-                    "text": (bp or {}).get("text") or (draft or {}).get("texte") or post.get("text", ""),
-                    "edited": bool(draft and draft.get("texte") and draft.get("propose") and draft["texte"].strip() != draft["propose"].strip()),
+                    "text": (bp or {}).get("text") or (draft or {}).get("text") or post.get("text", ""),
+                    "edited": bool(draft and draft.get("text") and draft.get("proposed_text")
+                                   and draft["text"].strip() != draft["proposed_text"].strip()),
                     "error": ((bp or {}).get("error") or {}).get("message")
-                    or ("browser-agents task ended without the post" if is_x and status == "failed" else None),
+                    or (x_error(post) if is_x and status == "failed" else None),
                     "task": task, "click": click, "unverified": not checked, "cast_only": post.get("only") == "farcaster",
                     "cover": cover, "video": main if main and main.endswith(".mp4") else None, "file": main,
                     "buffer_id": (bp or {}).get("id") or post.get("buffer_post"),
@@ -329,7 +330,7 @@ def collect():
             "type": ch.get("type"), "project": project_of.get(ch["id"], "other"),
             "avatar": f"/avatar/{ch['id']}" if (CACHE / f"avatar-{ch['id']}.jpg").exists() else None,
             "disconnected": bool(ch.get("isDisconnected") or ch.get("isLocked")),
-            "automated": bool(name), "compte": name, "slots": c.get("slots", []),
+            "automated": bool(name), "account_name": name, "slots": c.get("slots", []),
             "formats": [] if ch.get("via") else c.get("formats", []),
             "tasks": mine_tasks, "paused": bool(mine_tasks) and all(t in pauses for t in mine_tasks),
             "scheduled": (sum(p["status"] in ("approved", "to_click") for p in mine) if ch.get("via") else
@@ -350,9 +351,13 @@ def collect():
             alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']} is disconnected in Buffer", "fix": "Reconnect the channel in Buffer"})
         if a["failed"]:
             via_x = a["via"] == "browser-agents"
-            alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {a['failed']} post(s) failed" + ("" if via_x else " in Buffer"),
-                           "fix": "See the task in browser-agents" if via_x else "Open Buffer to retry or delete",
-                           **({"link": url["agents"], "act": "Open"} if via_x else {})})
+            if a["via"] == "x-api":
+                alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {a['failed']} post(s) failed",
+                               "fix": "Check X, then reopen or rewrite the post"})
+            else:
+                alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {a['failed']} post(s) failed" + ("" if via_x else " in Buffer"),
+                               "fix": "See the task in browser-agents" if via_x else "Open Buffer to retry or delete",
+                               **({"link": url["agents"], "act": "Open"} if via_x else {})})
         miss = sum(p["status"] == "missing" for p in posts if p["account"] == a["id"])
         if miss:
             alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {miss} post(s) sent to Buffer are no longer there", "fix": "Deleted in Buffer? Reschedule it, or run social.py reopen <post> --deleted"})
@@ -366,7 +371,7 @@ def collect():
                            (f"may be waiting for your click on {word} (could not verify)" if unsure else f"waiting for your click on {word}"),
                            "fix": f"Open the task in browser-agents and click {word}", "link": url["agents"], "act": "Open"})
         paused = any(t in pauses for t in a["tasks"])   # paused on purpose: an empty week is not something to fix
-        if a["automated"] and a["via"] == "buffer" and not paused and buffer_ok and not (a["next_due"] and a["next_due"] <= week):
+        if a["automated"] and a["via"] == "buffer" and not paused and buffer_ok and not (a["next_due"] and a["next_due"] <= week_ahead):
             alerts.append({"sev": "warn", "account": a["id"], "text": f"{a['name']} has nothing scheduled in the next 7 days", "fix": "Check the weekly drafts task and the review queue in the review queue"})
         if a["free_slots"] and a["scheduled"] >= a["free_slots"] - 2:
             alerts.append({"sev": "warn" if a["scheduled"] < a["free_slots"] else "bad", "account": a["id"],
@@ -494,10 +499,14 @@ class H(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
 
-if __name__ == "__main__":
+def main():
     host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8500"))
     print(f"social on http://{host}:{port}", flush=True)
     load_last()
     threading.Thread(target=data, daemon=True).start()   # read again at start: the first page does not wait on it
     ThreadingHTTPServer.request_queue_size = 128   # a burst of requests (icons, thumbnails) overflowed the default backlog of 5: the browser retried each refused connection 1 s later
     ThreadingHTTPServer((host, port), H).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

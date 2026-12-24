@@ -1,5 +1,5 @@
 """Paths, account configuration and the local post store."""
-import contextlib, datetime as dt, fcntl, json, os, re
+import contextlib, datetime as dt, fcntl, json, os, re, shlex, sys, tomllib
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -19,23 +19,109 @@ def load_env(path: Path) -> None:
             os.environ.setdefault(key.strip(), os.path.expandvars(os.path.expanduser(value)))
 
 
-# An instance is a folder holding instance.env, accounts/, data/: everything personal stays out of the engine.
-HOME = Path(os.environ.get("SOCIAL_HOME") or ROOT).expanduser().resolve()
-os.environ.setdefault("SOCIAL_HOME", str(HOME))
-load_env(HOME / "instance.env")
-for _f in filter(None, os.environ.get("SOCIAL_ENV_FILES", "").split(":")):   # secrets kept in their own files
-    load_env(Path(_f))
-ACCOUNTS = Path(os.environ.get("SOCIAL_ACCOUNTS") or HOME / "accounts")
-DATA = Path(os.environ.get("SOCIAL_DATA") or HOME / "data")      # drafts, approvals, scheduling state
-PUBLIC = Path(os.environ.get("SOCIAL_PUBLIC") or HOME / "public")  # media of approved posts, to be hosted
-
-DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-FORMATS = ("carousel", "video", "text")        # LinkedIn through Buffer
-DEFAULT_FORMATS = ("carousel", "text")
+NAME = "social-drafts"
+REAL_ENV = frozenset(os.environ)   # set by the caller, as opposed to read from a file below
+# config.toml: (table, key) -> the variable the rest of the code reads
+SETTINGS = {
+    "paths": {"accounts": "SOCIAL_ACCOUNTS", "data": "SOCIAL_DATA", "public": "SOCIAL_PUBLIC", "cache": "SOCIAL_CACHE"},
+    "buffer": {"organization_id": "BUFFER_ORGANIZATION_ID", "media_base_url": "SOCIAL_MEDIA_BASE_URL",
+               "media_publish_command": "SOCIAL_MEDIA_PUBLISH_CMD", "scheduled_limit": "SOCIAL_BUFFER_SLOTS"},
+    "agents": {"command": "SOCIAL_AGENTS_CMD"},
+    "checks": {"command": "SOCIAL_CHECK_CMD", "clean": "SOCIAL_CHECK_CLEAN"},
+    "dashboard": {"host": "HOST", "port": "PORT", "hosts": "SOCIAL_HOSTS", "hub_origin": "SOCIAL_HUB_ORIGIN",
+                  "review_url": "SOCIAL_REVIEW_URL", "agents_url": "SOCIAL_AGENTS_URL"},
+}
+TABLES = {"engine": {"type", "command", "base_url", "model", "api_key_env"}}
 
 
 class Refused(Exception):
     """A request the tool declines, with the reason shown to the user."""
+
+
+def unreadable(message: str):
+    print(f"{NAME}: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def expand(value: str) -> str:
+    return os.path.expandvars(os.path.expanduser(value))
+
+
+def default_folder() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config").expanduser() / NAME
+
+
+def read_config(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        cfg = tomllib.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        unreadable(f"cannot read {path}: {error}")
+    known = {**{t: set(k) for t, k in SETTINGS.items()}, **TABLES}
+    for key, value in cfg.items():
+        if key in ("instance", "hub_command"):
+            continue
+        if key not in known or not isinstance(value, dict) or set(value) - known[key]:
+            unreadable(f"unknown setting in {path}: [{key}] {', '.join(sorted(value)) if isinstance(value, dict) else ''}")
+    return cfg
+
+
+# An instance is a folder holding config.toml (or instance.env), secrets.env, accounts/, data/: everything personal
+# stays out of the clone. Without one, the example accounts of the clone are used.
+_instance = os.environ.get("SOCIAL_DRAFTS_HOME") or os.environ.get("SOCIAL_HOME")
+CONFIG = Path(os.environ.get("SOCIAL_DRAFTS_CONFIG")
+              or Path(_instance or default_folder()) / "config.toml").expanduser().absolute()
+TOML = read_config(CONFIG)
+if not _instance and TOML.get("instance"):
+    _instance = CONFIG.parent / expand(str(TOML["instance"]))
+if not _instance:
+    _instance = next((f for f in (CONFIG.parent, default_folder()) if (f / "accounts").is_dir()), ROOT)
+HOME = Path(_instance).expanduser().resolve()
+os.environ.setdefault("SOCIAL_HOME", str(HOME))   # instance.env and config.toml may refer to it
+# Precedence: the real environment, then config.toml, then instance.env, then the secrets files.
+for _table, _keys in SETTINGS.items():
+    for _key, _variable in _keys.items():
+        _value = TOML.get(_table, {}).get(_key)
+        if _value is None:
+            continue
+        if isinstance(_value, list):
+            _value = ",".join(_value) if _key == "hosts" else shlex.join(expand(v) for v in _value)
+        os.environ.setdefault(_variable, expand(str(_value)))
+load_env(HOME / "instance.env")
+for _f in filter(None, os.environ.get("SOCIAL_ENV_FILES", "").split(":")):   # secrets kept in their own files
+    load_env(Path(_f))
+load_env(HOME / "secrets.env")
+load_env(default_folder() / "secrets.env")
+ACCOUNTS = Path(os.environ.get("SOCIAL_ACCOUNTS") or HOME / "accounts")
+DATA = Path(os.environ.get("SOCIAL_DATA") or HOME / "data")      # drafts, approvals, scheduling state
+PUBLIC = Path(os.environ.get("SOCIAL_PUBLIC") or HOME / "public")  # media of approved posts, to be hosted
+
+
+def command_setting(table: str, *variables: str) -> list[str]:
+    """A command from the environment or config.toml, in the precedence above; [] when none is configured."""
+    configured = TOML.get(table) if table == "hub_command" else TOML.get(table, {}).get("command")
+    for variable in variables:
+        value = os.environ.get(variable)
+        if value and (variable in REAL_ENV or not configured):
+            return shlex.split(value)
+    if isinstance(configured, str):
+        configured = shlex.split(configured)
+    return [expand(part) for part in configured or []]
+
+
+def engine() -> dict:
+    """The [engine] table. SOCIAL_LLM_CMD stands for a command engine. There is no default."""
+    command = command_setting("engine", "SOCIAL_LLM_CMD")
+    table = TOML.get("engine", {})
+    if command and (table.get("type", "command") == "command" or "SOCIAL_LLM_CMD" in REAL_ENV):
+        return {"type": "command", "command": command}
+    return table
+
+
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+FORMATS = ("carousel", "video", "text")        # LinkedIn through Buffer
+DEFAULT_FORMATS = ("carousel", "text")
 
 
 def account(name: str) -> dict:
@@ -48,6 +134,7 @@ def account(name: str) -> dict:
     cfg.update(id=name, folder=folder)
     if cfg.get("platform") == "x":   # one text post per slot, post1..postN
         cfg["formats"] = [f"post{i}" for i in range(1, len(cfg.get("slots", [])) + 1)]
+        publisher(cfg)
         return cfg
     unknown = set(cfg.get("formats", DEFAULT_FORMATS)) - set(FORMATS)
     if unknown:
@@ -60,6 +147,16 @@ def account(name: str) -> dict:
 
 def account_names() -> list[str]:
     return sorted(p.parent.name for p in ACCOUNTS.glob("*/account.json"))
+
+
+def publisher(cfg: dict) -> str:
+    """How an X account publishes: "browser" (browser-agents, the default) or "api" (official, paid)."""
+    if cfg.get("platform") != "x":
+        return "buffer"
+    value = cfg.get("x_publisher", "browser")
+    if value not in ("browser", "api"):
+        raise Refused(f"{cfg['id']}: x_publisher must be \"browser\" or \"api\", not {value!r}")
+    return value
 
 
 def task(cfg: dict, kind: str) -> str:

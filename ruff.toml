@@ -1,0 +1,7 @@
+line-length = 180
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "B"]
+# The compact style of this code: several imports a line, long user-facing strings, callbacks used at once inside loops.
+ignore = ["E401", "E501", "B007", "B023", "B905"]
