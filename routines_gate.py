@@ -110,8 +110,10 @@ def week_drafts(cfg: dict, monday: str) -> list[dict]:
             where = f"X @{cfg['handle']}" if x else "LinkedIn"
             context = [approval.describe(ref)]
             if x:
-                context.append("Once approved it is typed into the composer at its slot; you make the final click "
-                               "yourself. The text approved here is the text that goes out.")
+                click = ("and posted by the script: the approval is your final click"
+                         if cfg.get("auto_click") is True else "you make the final click yourself")
+                context.append(f"Once approved it is typed into the composer at its slot; {click}. "
+                               "The text approved here is the text that goes out.")
             else:
                 context.append("Once approved it is scheduled in Buffer. Slides and video cannot be edited here: reject, "
                                f"then run social.py generate {cfg['id']} --week {monday} --rewrite {fmt} \"reason\".")

@@ -2,7 +2,7 @@
 
 Drafts a week of social posts per account with a language model, for someone who wants to approve every post before
 it goes out: LinkedIn through Buffer, X and Farcaster through a logged-in browser where the final click stays yours
-(replies can be set to post on approval).
+(an account can be set to post on approval).
 
 ![A carousel rendered from the fictional Lanternfish example account](docs/carousel.png)
 
@@ -84,12 +84,20 @@ SOCIAL_HOME=~/my-social python3 social.py list
 An account with `"platform": "x"` (see `accounts/lanternfish-x`) gets one post per slot. Set `SOCIAL_AGENTS_CMD` to
 the `bin/admin` of browser-agents, and `"browser_profile"` to a profile logged in to the account. Run
 `python3 social.py schedule <account>` every hour: it types at most one approved post, reads it back, and leaves the
-task waiting. **You click Post** (and Cast). The engine never clicks them, and it never types a second post while one
-waits.
+task waiting. **You click Post** (and Cast), unless the account sets `auto_click` (below). It never types a second post
+while one waits.
 
 Extra keys: `handle`, `rules`, `plan` (`[{"pillar", "visual"}]`), `visuals` (`{"key": {"file", "shows",
 "require_all", "require_any"}}`), `visuals_dir`, `allowed_links`, `allowed_numbers`, `git_sources`
 (`[{"repo", "days"}]`: recent commit messages become source material), `farcaster` (`{"handle", "bytes", "link"}`).
+
+### Posting on approval
+
+`"auto_click": true` (off by default, JSON `true` only) makes your approval the click. The engine types the approved
+text, clicks the final button and checks that the composer is empty. If the text is still there after four tries, the
+task waits for your click as usual. browser-agents records the words of that approval in the task: set them with
+`auto_click_words`. At the top of `account.json` it covers posts ("Post") and casts ("Cast"); inside `"replies"` it
+covers replies ("Reply"). The two are independent. A script that presses the button raises the risk of suspension.
 
 ## Replies under named accounts
 
@@ -102,15 +110,10 @@ python3 social.py review myaccount/reply/<handle>/<post id>
 python3 social.py reply-send myaccount     # types one approved reply, you click Reply (see auto_click)
 ```
 
-`auto_click` (off by default, JSON `true` only) makes your approval the click: `reply-send` types the approved reply,
-clicks "Reply" and checks that the composer is empty. If the text is still there after four tries, the task waits for
-your click as usual. browser-agents records the words of that approval in the task: set them with `auto_click_words`.
-It applies to replies only, never to posts or casts.
-
 X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid unsolicited automated replies and
 replies selected by keyword search, and ask for written approval for AI reply bots. Accounts driven by scripts can be
 suspended. This module limits itself to accounts you name, one reply per run, and your approval of each text, which
-lowers the risk without removing it. `auto_click` raises it: a script presses the button.
+lowers the risk without removing it. `auto_click` raises it.
 
 ## Approvals in Routines
 

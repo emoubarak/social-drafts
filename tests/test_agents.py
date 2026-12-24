@@ -91,7 +91,60 @@ class XPosts(Agents):
         self.assertEqual(self.week()["post1"]["send"]["farcaster"]["state"], "to_click")
         self.assertEqual(sum(c[0] == "type" for c in self.admin.calls), 2)   # X typed once, Farcaster once
 
-    def test_posts_and_casts_are_never_clicked(self):
+    def auto_posts(self, **changes):
+        self.account(auto_click=True, farcaster={"handle": "l", "bytes": 1024, "link": "https://example.com"}, **changes)
+        p = mock.patch.object(agents.time, "sleep", lambda s: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def clicked(self):
+        return [c[2] for c in self.admin.calls if c[0] == "click"]
+
+    def test_auto_click_posts_and_casts_once(self):
+        self.auto_posts()
+        self.draft_x()
+        done, alerts = x.schedule("lanternfish-x", now=LATE)
+        self.assertEqual(self.clicked(), ["Post", "Cast"])
+        self.assertEqual([d.split(" (")[0].split(" ", 1)[1] for d in done], ["published on X", "published on Farcaster"])
+        self.assertEqual(alerts, [])
+        self.assertEqual(self.week()["post1"]["status"], "published")
+        self.assertFalse([c for c in self.admin.calls if c[:2] == ("task", "result") and "published" in c[3]])
+        x.schedule("lanternfish-x", now=LATE)
+        self.assertEqual(self.clicked(), ["Post", "Cast"])
+
+    def test_auto_click_never_posts_without_approval(self):
+        self.auto_posts()
+        self.draft_x(approve=())
+        x.schedule("lanternfish-x", now=LATE)
+        self.assertEqual(self.admin.calls, [])
+
+    def test_auto_click_unconfirmed_is_left_to_the_person(self):
+        self.auto_posts()
+        self.draft_x()
+        self.admin.click_works = False
+        done, _ = x.schedule("lanternfish-x", now=LATE)
+        self.assertIn("click Post", done[0])
+        self.assertIn("click Cast", done[1])
+        self.assertEqual(self.week()["post1"]["status"], "typed")
+
+    def test_auto_click_on_a_retried_cast(self):
+        self.auto_posts()
+        self.draft_x()
+        with mock.patch.object(farcaster, "prepare", side_effect=agents.BeforeClick("down")):
+            x.schedule("lanternfish-x", now=LATE)
+        done, _ = x.schedule("lanternfish-x", now=LATE)
+        self.assertEqual(self.clicked(), ["Post", "Cast"])
+        self.assertIn("published on Farcaster", done[0])
+
+    def test_draft_of_a_post_says_who_clicks(self):
+        for value, words in ((False, "you make the final click yourself"), (True, "approval is your final click")):
+            self.account(auto_click=value, approval="routines")
+            x.generate_week("lanternfish-x", WEEK, json.loads(json.dumps(BATCH)), regenerate=True)
+            with mock.patch.dict("os.environ", {"ROUTINES_PASSAGE": str(self.tmp / "p")}):
+                drafts = routines_gate.week_drafts(common.account("lanternfish-x"), WEEK.isoformat())
+            self.assertIn(words, drafts[0]["contexte"])
+
+    def test_posts_and_casts_are_not_clicked_by_default(self):
         self.account(farcaster={"handle": "l", "bytes": 1024, "link": "https://example.com"},
                      replies={"auto_click": True})   # concerns replies only
         self.draft_x()

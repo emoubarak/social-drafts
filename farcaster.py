@@ -1,5 +1,6 @@
 """Farcaster, a second platform of an X account: the same approved post typed into farcaster.xyz. The click "Cast"
-stays with the person. An account enables it with "farcaster": {"handle", "bytes", "link"}."""
+stays with the person unless the account sets "auto_click". An account enables Farcaster with
+"farcaster": {"handle", "bytes", "link"}."""
 import re
 from pathlib import Path
 
@@ -43,4 +44,5 @@ def prepare(cfg: dict, ref: str, text: str, media: Path | None = None, channel: 
         media = image if image.is_file() else None
     target = dict(TARGET, compose=f"{TARGET['compose']}?channelKey={channel}", name=f"Farcaster /{channel}") \
         if channel else TARGET
-    return agents.prepare(cfg["browser_profile"], f"[social] {target['name']} cast {ref}", text, media, target)
+    return agents.prepare(cfg["browser_profile"], f"[social] {target['name']} cast {ref}", text, media, target,
+                          auto_click=agents.approval_words(cfg))

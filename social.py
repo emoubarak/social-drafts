@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Command line: draft a week of posts, review each one, send the approved ones (Buffer for LinkedIn; browser-agents
-for X and Farcaster, where the final click stays yours)."""
+for X and Farcaster, where the final click stays yours unless the account sets auto_click)."""
 import argparse, datetime as dt, json, os, shlex, subprocess, sys, tempfile
 from pathlib import Path
 

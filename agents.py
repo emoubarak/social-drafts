@@ -2,7 +2,7 @@
 
 It opens the composer in a logged-in browser profile, types the approved text, attaches the media, reads everything
 back and stops: the task is left waiting for a person's own click. The one exception is a caller that passes
-`auto_click` (off by default, see "replies" in the README): the approval then stands for that click.
+`auto_click` (off by default, see "auto_click" in the README): the approval then stands for that click.
 """
 import json, os, re, subprocess, time
 from pathlib import Path
@@ -70,6 +70,14 @@ def attach(task: int, media: Path, fixed_wait: bool = False, timeout: int = 90) 
         time.sleep(3)
 
 
+def approval_words(section: dict) -> str | None:
+    """The words recorded for the final click when `section` (an account, or its "replies") sets "auto_click".
+    Only the JSON boolean counts: "false" as a string must not publish."""
+    if section.get("auto_click") is not True:
+        return None
+    return section.get("auto_click_words") or "approved draft, auto_click is on in account.json"
+
+
 def click_final(task: int, button: str, text: str, words: str, tries: int = 4, pause: int = 20) -> bool:
     """Clicks the final button and checks that the text left the composer. A button still disabled is tried again.
     False when the text is still there: the click then stays with the person. `words` is the approval browser-agents
@@ -121,7 +129,8 @@ def prepare(profile: str, goal: str, text: str, media: Path | None = None, targe
             clicking = True   # from here on the post may be out: never reported as retryable
             if click_final(task, target["button"], text, auto_click):
                 # the result comes first: browser-agents refuses to close a notifying task without one
-                admin("task", "result", str(task), f"{target['name']} published: {target.get('proof') or goal}")
+                if target.get("notify"):
+                    admin("task", "result", str(task), f"{target['name']} published: {target.get('proof') or goal}")
                 admin("task", "set", str(task), "termine", "--detail", f"{goal}: published by the script after approval")
                 return task
         admin("task", "set", str(task), "a_valider", "--click", target["button"], "--detail",

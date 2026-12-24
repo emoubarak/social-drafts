@@ -206,9 +206,7 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
     cfg = common.account(name)
     r, task_id = cfg["replies"], common.task(cfg, "replies")
     hub = routines_gate.enabled(cfg) and not dry_run
-    words = None
-    if r.get("auto_click") is True:   # only the JSON boolean: "false" as a string must not publish
-        words = r.get("auto_click_words") or "approved reply, auto_click is on in account.json"
+    words = agents.approval_words(r)
     queue = routines_gate.waiting(task_id) if hub else {}
     done, alerts = [], []
     with common.lock(name):
@@ -292,10 +290,10 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
                 except Exception:
                     pass   # unread: the next run settles it
             if status == "termine":
+                if ref in queue:   # first: if the hub fails, the next run settles the send again
+                    routines_gate.published(task_id, queue[ref], link)
                 sends[ref]["state"] = "published"
                 save()
-                if ref in queue:
-                    routines_gate.published(task_id, queue[ref], link)
                 done.append(f"{ref} replied (task #{task})")
             else:
                 done.append(f"{ref} typed (task #{task}): click Reply")

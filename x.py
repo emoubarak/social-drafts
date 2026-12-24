@@ -1,5 +1,6 @@
 """X accounts ("platform": "x"): a week of short posts written from the account's documents, then each approved post
-typed into X (and Farcaster) by browser-agents at its slot. The final click is always the person's own."""
+typed into X (and Farcaster) by browser-agents at its slot. The final click is the person's own, unless the account
+sets "auto_click": true: the approval then stands for that click."""
 import datetime as dt, json, re, secrets, shutil, subprocess
 from pathlib import Path
 
@@ -170,6 +171,17 @@ def settle(post: dict, ref: str, done: list, alerts: list) -> bool:
     return "to_click" in states
 
 
+def typed(ref: str, platform: str, button: str, task: int, words: str | None) -> str:
+    """What happened to a freshly typed post: published by the script, or waiting for the person's click."""
+    if words:
+        try:
+            if agents.task_status(task) == "termine":
+                return f"{ref} published on {platform} (task #{task}, auto_click)"
+        except Exception:
+            pass   # unread: the next run settles it
+    return f"{ref} typed into {platform} (task #{task}): click {button} in browser-agents"
+
+
 def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list, save) -> None:
     """Prepares the Farcaster cast; a failure before the click is retried at the next run, a few times."""
     previous = post["send"].get("farcaster", {})
@@ -188,7 +200,7 @@ def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list, 
         return
     post["send"]["farcaster"] = {"task": task, "state": "to_click"}
     save()
-    done.append(f"{ref} typed into Farcaster (task #{task}): click Cast in browser-agents")
+    done.append(typed(ref, "Farcaster", "Cast", task, agents.approval_words(cfg)))
 
 
 def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -> tuple[list[str], list[str]]:
@@ -196,6 +208,7 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
     cfg = common.account(name)
     now = now or dt.datetime.now(dt.timezone.utc)
     hub = routines_gate.enabled(cfg) and not dry_run
+    words = agents.approval_words(cfg)
     drafts = routines_gate.import_approvals(cfg) if hub else {}
     done, alerts = [], []
     with common.lock(name):
@@ -241,7 +254,7 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
                     media = approval.media_paths(cfg, week, post)
                     try:
                         task = agents.prepare(cfg["browser_profile"], f"[social] X post @{cfg['handle']} {ref}",
-                                              post["text"], media[0] if media else None)
+                                              post["text"], media[0] if media else None, auto_click=words)
                     except Exception as e:
                         post.pop("send")
                         post["status"] = "approved"
@@ -249,11 +262,12 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
                         alerts.append(f"{ref}: not prepared ({e})")
                         return done, alerts
                     post["send"]["x"] = {"task": task, "state": "to_click"}
-                    done.append(f"{ref} typed into X (task #{task}): click Post in browser-agents")
+                    done.append(typed(ref, "X", "Post", task, words))
                     common.write_json(path, week)
                 if cfg.get("farcaster"):
                     cast(cfg, week, post, ref, done, alerts, lambda: common.write_json(path, week))
-                    settle(post, ref, done, alerts)
+                if cfg.get("farcaster") or words:
+                    settle(post, ref, [] if words else done, alerts)   # with auto_click `typed` already said it
                 common.write_json(path, week)
                 return done, alerts
     return done, alerts
