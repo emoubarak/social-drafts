@@ -1,7 +1,8 @@
 # social-drafts
 
 Drafts a week of social posts per account with a language model, for someone who wants to approve every post before
-it goes out: LinkedIn through Buffer, X and Farcaster through a logged-in browser where the final click stays yours.
+it goes out: LinkedIn through Buffer, X and Farcaster through a logged-in browser where the final click stays yours
+(replies can be set to post on approval).
 
 ![A carousel rendered from the fictional Lanternfish example account](docs/carousel.png)
 
@@ -83,8 +84,8 @@ SOCIAL_HOME=~/my-social python3 social.py list
 An account with `"platform": "x"` (see `accounts/lanternfish-x`) gets one post per slot. Set `SOCIAL_AGENTS_CMD` to
 the `bin/admin` of browser-agents, and `"browser_profile"` to a profile logged in to the account. Run
 `python3 social.py schedule <account>` every hour: it types at most one approved post, reads it back, and leaves the
-task waiting. **You click Post** (and Cast). The engine has no code that clicks it, and it never types a second post
-while one waits.
+task waiting. **You click Post** (and Cast). The engine never clicks them, and it never types a second post while one
+waits.
 
 Extra keys: `handle`, `rules`, `plan` (`[{"pillar", "visual"}]`), `visuals` (`{"key": {"file", "shows",
 "require_all", "require_any"}}`), `visuals_dir`, `allowed_links`, `allowed_numbers`, `git_sources`
@@ -93,18 +94,23 @@ Extra keys: `handle`, `rules`, `plan` (`[{"pillar", "visual"}]`), `visuals` (`{"
 ## Replies under named accounts
 
 `"replies": {"accounts": [{"handle", "who"}], "read_profile", "rules", "forbidden", "max_chars", "max_per_day",
-"max_age_hours", "drop_after_hours"}`
+"max_age_hours", "drop_after_hours", "auto_click", "auto_click_words"}`
 
 ```sh
 python3 social.py replies myaccount        # reads one search page, drafts replies or none
 python3 social.py review myaccount/reply/<handle>/<post id>
-python3 social.py reply-send myaccount     # types one approved reply, you click Reply
+python3 social.py reply-send myaccount     # types one approved reply, you click Reply (see auto_click)
 ```
+
+`auto_click` (off by default, JSON `true` only) makes your approval the click: `reply-send` types the approved reply,
+clicks "Reply" and checks that the composer is empty. If the text is still there after four tries, the task waits for
+your click as usual. browser-agents records the words of that approval in the task: set them with `auto_click_words`.
+It applies to replies only, never to posts or casts.
 
 X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid unsolicited automated replies and
 replies selected by keyword search, and ask for written approval for AI reply bots. Accounts driven by scripts can be
-suspended. This module limits itself to accounts you name, one reply per run, and your own click, which lowers the risk
-without removing it.
+suspended. This module limits itself to accounts you name, one reply per run, and your approval of each text, which
+lowers the risk without removing it. `auto_click` raises it: a script presses the button.
 
 ## Approvals in Routines
 

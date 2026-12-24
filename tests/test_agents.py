@@ -13,6 +13,7 @@ BATCH = {"posts": [{"text": "One owner per conversation.", "topic": "owner"}, {"
 class FakeAdmin:
     def __init__(self):
         self.calls, self.status, self.typed, self.dialog, self.n, self.fail = [], {}, "", "", 0, set()
+        self.click_works = True
 
     def __call__(self, *args, stdin=None, timeout=0):
         self.calls.append(args)
@@ -25,6 +26,10 @@ class FakeAdmin:
             return "{}\n"
         if args[0] == "type":
             self.typed = stdin
+        if args[0] == "click" and self.click_works:
+            self.typed = ""
+        if args[:2] == ("task", "set"):
+            self.status[args[2]] = args[3]
         if args[0] == "page":
             return json.dumps({"field": {"text": self.typed}, "dialog": self.dialog}) + "\n"
         if args[:2] == ("task", "show"):
@@ -86,12 +91,15 @@ class XPosts(Agents):
         self.assertEqual(self.week()["post1"]["send"]["farcaster"]["state"], "to_click")
         self.assertEqual(sum(c[0] == "type" for c in self.admin.calls), 2)   # X typed once, Farcaster once
 
-    def test_no_code_path_clicks(self):
+    def test_posts_and_casts_are_never_clicked(self):
+        self.account(farcaster={"handle": "l", "bytes": 1024, "link": "https://example.com"},
+                     replies={"auto_click": True})   # concerns replies only
         self.draft_x()
         x.schedule("lanternfish-x", now=LATE)
         self.assertNotIn("click", [c[0] for c in self.admin.calls])
         for source in ROOT.glob("*.py"):
-            self.assertIsNone(re.search(r"admin\(\s*\"click\"", source.read_text()), source.name)
+            if source.name != "agents.py":
+                self.assertIsNone(re.search(r"admin\(\s*\"click\"", source.read_text()), source.name)
 
 
 class Hub(Agents):
@@ -180,6 +188,89 @@ class Replies(Agents):
         _, alerts = replies.send("lanternfish-x")
         self.assertTrue(alerts)
         self.assertNotIn("type", [c[0] for c in self.admin.calls])
+
+    def auto(self, value=True, **more):
+        self.account(replies={"accounts": [{"handle": "other"}], "read_profile": "r", "auto_click": value}, **more)
+        p = mock.patch.object(agents.time, "sleep", lambda s: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def approve(self):
+        replies.review(self.ref, ask=lambda _: "approve", show=lambda _: None)
+
+    def clicks(self):
+        return [c for c in self.admin.calls if c[0] == "click"]
+
+    def test_auto_click_publishes_an_approved_reply_once(self):
+        self.auto()
+        self.assertEqual(replies.send("lanternfish-x"), ([], []))   # not approved yet
+        self.assertEqual(self.admin.calls, [])
+        self.approve()
+        done, alerts = replies.send("lanternfish-x")
+        self.assertIn("replied", done[0])
+        self.assertEqual(alerts, [])
+        self.assertEqual(len(self.clicks()), 1)
+        self.assertEqual(self.clicks()[0][2:4], ("Reply", "--final"))
+        order = [c[1] if c[1] == "result" else c[3] for c in self.admin.calls if c[0] == "task" and c[1] != "show"
+                 and c[1] != "add"]
+        self.assertEqual(order, ["result", "termine"])
+        self.assertEqual(replies.load("lanternfish-x")["sends"][self.ref]["state"], "published")
+        self.assertEqual(replies.send("lanternfish-x"), ([], []))
+        self.assertEqual(len(self.clicks()), 1)
+
+    def test_auto_click_marks_the_hub_draft_published(self):
+        self.auto(approval="routines")
+        calls = []
+        draft = {"ref": self.ref, "texte": "A reply.", "statut": "valide", "passage": "p1", "id": 1}
+
+        def hub(*a):
+            calls.append(a)
+            return json.dumps([draft]) if a[0] == "attente" else ""
+        with mock.patch.object(routines_gate, "call", hub):
+            replies.send("lanternfish-x")
+        self.assertEqual([c[0] for c in calls], ["attente", "publie"])
+
+    def test_unconfirmed_click_is_left_to_the_person(self):
+        self.auto()
+        self.approve()
+        self.admin.click_works = False
+        done, _ = replies.send("lanternfish-x")
+        self.assertIn("click Reply", done[0])
+        self.assertEqual(len(self.clicks()), 4)
+        self.assertIn("a_valider", self.admin.calls[-2])
+        self.assertEqual(replies.load("lanternfish-x")["sends"][self.ref]["state"], "to_click")
+
+    def test_failure_after_the_click_never_types_again(self):
+        self.auto()
+        self.approve()
+        real = self.admin.__call__
+
+        def broken(*args, **kw):
+            if args[:2] == ("task", "result"):
+                raise RuntimeError("boom")
+            return real(*args, **kw)
+        with mock.patch.object(agents, "admin", broken):
+            _, alerts = replies.send("lanternfish-x")
+            replies.send("lanternfish-x")
+        self.assertEqual(alerts, [])
+        self.assertEqual(sum(c[0] == "type" for c in self.admin.calls), 1)
+
+    def test_auto_click_needs_the_boolean(self):
+        self.auto("false")
+        self.approve()
+        replies.send("lanternfish-x")
+        self.assertEqual(self.clicks(), [])
+
+    def test_draft_says_who_clicks(self):
+        post = {"id": self.pid, "account": "other", "text": "News."}
+        for value, words in ((False, "click \"Reply\" yourself"), (True, "approval is your click")):
+            self.auto(value)
+            answer = json.dumps({"replies": [{"id": self.pid, "text": "Nice detail.", "why": "w"}]})
+            with mock.patch.object(replies, "read_search", return_value={}), \
+                    mock.patch.object(replies, "parse_posts", return_value=[post]), \
+                    mock.patch.object(replies.generate, "llm", return_value=answer):
+                drafts, _ = replies.draft("lanternfish-x", trial=True)
+            self.assertIn(words, drafts[0]["contexte"])
 
     def test_reply_withdrawn_in_the_hub_is_not_sent(self):
         self.account(approval="routines")

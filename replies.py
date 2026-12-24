@@ -1,5 +1,6 @@
 """Replies under recent posts of named accounts (X). The model drafts a reply or nothing, a person approves it, it is
-typed under the post by browser-agents and the click "Reply" stays with the person.
+typed under the post by browser-agents and the click "Reply" stays with the person, unless the account sets
+"replies": {"auto_click": true}: the approval then stands for that click.
 
 X forbids unsolicited automated replies and replies picked by keyword search, and may suspend accounts driven by
 scripts (help.x.com/en/rules-and-policies/x-automation). Hence: named accounts only, no text without approval, a
@@ -151,14 +152,16 @@ def draft(name: str, trial: bool = False) -> tuple[list[dict], str]:
     if bad:
         good, bad = sort(generate.llm(prompt + "\n\nFix these problems or drop those replies:\n" + "\n".join(bad)
                                       + "\nFirst version:\n" + answer))
+    after = (f"Once approved it is posted under the post by the script: the approval is your click on \"Reply\". "
+             if r.get("auto_click") is True else
+             "Once approved it is typed under the post, then you click \"Reply\" yourself. ")
     drafts = []
     for p in good[:room]:
         ref = f"{name}/reply/{p['account']}/{p['id']}"
         link = f"https://x.com/{p['account']}/status/{p['id']}"
         drafts.append({"titre": f"{cfg['name']} reply to @{p['account']}: {' '.join(p['text'].split())}"[:110],
                        "contexte": f"Reply of @{cfg['handle']} under this post of @{p['account']} ({who[p['account']]}):\n\n"
-                                   f"{p['text']}\n\nWhy: {p['why']}\n\nOnce approved it is typed under the post, then you click "
-                                   f"\"Reply\" yourself. Dropped when the post is older than {r.get('drop_after_hours', 6)} h. "
+                                   f"{p['text']}\n\nWhy: {p['why']}\n\n{after}Dropped when the post is older than {r.get('drop_after_hours', 6)} h. "
                                    "Images and videos of the post were not seen: open it first.",
                        "texte": p["reply"], "lien": link, "plateforme": "x", "ref": ref, "nature": "reply"})
     if not trial:
@@ -198,11 +201,14 @@ def review(ref: str, ask=input, show=print) -> bool:
 
 
 def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
-    """Types one approved reply under its post. The journal is written before anything opens: never two replies under
+    """Types one approved reply under its post (and posts it with "auto_click"). The journal is written before anything opens: never two replies under
     one post."""
     cfg = common.account(name)
     r, task_id = cfg["replies"], common.task(cfg, "replies")
     hub = routines_gate.enabled(cfg) and not dry_run
+    words = None
+    if r.get("auto_click") is True:   # only the JSON boolean: "false" as a string must not publish
+        words = r.get("auto_click_words") or "approved reply, auto_click is on in account.json"
     queue = routines_gate.waiting(task_id) if hub else {}
     done, alerts = [], []
     with common.lock(name):
@@ -267,15 +273,31 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
             sends[ref] = {"task": None, "state": "preparing", "at": time.time(), "link": link}
             save()
             target = dict(agents.X, name="X reply", compose=f"https://x.com/intent/post?in_reply_to={post_id}",
-                          button="Reply", notify=True, expect=f"Replying to @{handle}")
+                          button="Reply", notify=True, expect=f"Replying to @{handle}", proof=link)
             try:
-                task = agents.prepare(cfg["browser_profile"], f"[social] X reply @{cfg['handle']} {ref}", d["text"], None, target)
-                sends[ref].update(task=task, state="to_click")
-                done.append(f"{ref} typed (task #{task}): click Reply")
+                task = agents.prepare(cfg["browser_profile"], f"[social] X reply @{cfg['handle']} {ref}", d["text"], None,
+                                      target, auto_click=words)
             except Exception as e:
                 sends[ref]["state"] = "abandoned"
                 drop(ref)
                 alerts.append(f"{ref}: not prepared ({e})")
+                save()
+                break
+            sends[ref].update(task=task, state="to_click")
             save()
+            status = None
+            if words:
+                try:
+                    status = agents.task_status(task)
+                except Exception:
+                    pass   # unread: the next run settles it
+            if status == "termine":
+                sends[ref]["state"] = "published"
+                save()
+                if ref in queue:
+                    routines_gate.published(task_id, queue[ref], link)
+                done.append(f"{ref} replied (task #{task})")
+            else:
+                done.append(f"{ref} typed (task #{task}): click Reply")
             break   # one per run: never a burst of replies
     return done, alerts

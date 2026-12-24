@@ -144,7 +144,7 @@ def main(argv=None) -> int:
     p.add_argument("--deleted", action="store_true", help="you removed the post from Buffer yourself")
     p = command("replies", cmd_replies, "draft replies under recent posts of the named accounts", "account")
     p.add_argument("--trial", action="store_true", help="read and draft, keep nothing")
-    p = command("reply-send", cmd_reply_send, "type one approved reply under its post (you click Reply)", "account")
+    p = command("reply-send", cmd_reply_send, "type one approved reply under its post (you click Reply, unless replies.auto_click)", "account")
     p.add_argument("--dry-run", action="store_true")
     p = command("schedule", cmd_schedule, "send approved posts (Buffer, or typed into X at their slot)", "account")
     p.add_argument("--dry-run", action="store_true", help="show the slots, no network call, nothing written")
