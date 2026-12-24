@@ -45,15 +45,20 @@ def import_approvals(cfg: dict) -> dict:
         for path in common.weeks(cfg["id"]):
             week, changed = json.loads(path.read_text()), False
             for fmt, post in week["posts"].items():
-                draft = drafts.get(post.get("draft", {}).get("ref", ""))
-                if not draft:
+                shown = post.get("draft", {})
+                if post["status"] not in ("pending", "rejected", "approved"):
                     continue
-                if post["status"] == "scheduled" and draft["passage"] != post.get("approval", {}).get("passage"):
-                    post["replaces"] = post.pop("buffer_post", None)   # approved again: replaces the Buffer draft
-                elif post["status"] not in ("pending", "rejected", "approved"):
-                    continue
-                if approval.approve_from_hub(cfg, week, fmt, draft["texte"]):
-                    post["approval"]["passage"] = draft["passage"]
+                by_hub = post.get("approval", {}).get("by") == "routines"
+                if post["status"] == "approved" and not by_hub:
+                    continue   # approved at the terminal
+                draft = drafts.get(shown.get("ref", ""))
+                # only the very draft that was deposited for this content, not an older run with the same reference
+                if draft and not shown.get("closed") and draft["passage"] == shown.get("passage") \
+                        and approval.approve_from_hub(cfg, week, fmt, draft["texte"]):
+                    changed = True
+                elif post["status"] == "approved":   # withdrawn or rejected in the hub since
+                    post["status"] = "pending"
+                    post.pop("approval", None)
                     changed = True
             if changed:
                 common.write_json(path, week)
@@ -90,14 +95,17 @@ def result(text: str) -> None:
 def week_drafts(cfg: dict, monday: str) -> list[dict]:
     """The drafts of one week for the hub; remembers what was shown so that a later change voids the approval."""
     path = common.week_file(cfg["id"], monday)
+    passage = os.environ.get("ROUTINES_PASSAGE")
     out = []
+    if not passage:   # nothing would be shown: keep the drafts already waiting in the hub
+        return out
     with common.lock(cfg["id"]):
         week = json.loads(path.read_text())
         for fmt, post in week["posts"].items():
             if post["status"] not in ("pending", "rejected"):
                 continue
             ref = f"{cfg['id']}/{monday}/{fmt}"
-            post["draft"] = {"ref": ref, "media": approval.media_hash(cfg, week, post)}
+            post["draft"] = {"ref": ref, "passage": Path(passage).name, "shown": approval.shown_hash(cfg, week, post)}
             x = cfg.get("platform") == "x"
             where = f"X @{cfg['handle']}" if x else "LinkedIn"
             context = [approval.describe(ref)]

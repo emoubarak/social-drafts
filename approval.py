@@ -46,11 +46,16 @@ def media_hash(cfg: dict, week: dict, post: dict) -> str:
     return h.hexdigest()
 
 
+def shown_hash(cfg: dict, week: dict, post: dict) -> str:
+    """Everything a hub draft shows besides its editable text."""
+    extra = [post.get(k) for k in ("farcaster_text", "only", "channel")]
+    return hashlib.sha256((json.dumps(extra) + media_hash(cfg, week, post)).encode()).hexdigest()
+
+
 def approve_from_hub(cfg: dict, week: dict, fmt: str, text: str) -> bool:
-    """A person approved `text` in the approval hub. Refused (False) if the media changed since the draft was shown."""
+    """A person approved `text` in the approval hub. Refused (False) if anything else changed since the draft was shown."""
     post = week["posts"][fmt]
-    shown = post.get("draft", {}).get("media")
-    if not text.strip() or shown != media_hash(cfg, week, post):
+    if not text.strip() or post.get("draft", {}).get("shown") != shown_hash(cfg, week, post):
         return False
     post["text"], post["status"] = text.strip(), "approved"
     post["approval"] = {"hash": fingerprint(cfg, week, fmt), "by": "routines",
@@ -101,6 +106,8 @@ def _change(ref: str, allowed: tuple, apply) -> dict:
         if post["status"] not in allowed:
             raise common.Refused(f"{ref} is {post['status']}: not possible")
         apply(cfg, week, fmt, post)
+        if "draft" in post and post["status"] != "approved":
+            post["draft"]["closed"] = True   # decided here: the hub draft no longer counts
         common.write_json(path, week)
         return post
 

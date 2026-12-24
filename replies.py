@@ -239,8 +239,13 @@ def send(name: str, dry_run: bool = False) -> tuple[list[str], list[str]]:
                 done.append(f"{ref}: dropped, the post is too old")
         for ref, d in queue.items():   # 2. the hub's approvals
             if d.get("statut") == "valide" and ref.startswith(f"{name}/reply/") and ref not in sends:
-                drafts.setdefault(ref, {"link": d.get("lien", ""), "context": d.get("contexte", "")}).update(
-                    text=d["texte"], status="approved")
+                entry = drafts.setdefault(ref, {"link": d.get("lien", ""), "context": d.get("contexte", "")})
+                if entry.get("status") != "rejected":
+                    entry.update(text=d["texte"], status="approved", by="routines")
+        for ref, entry in drafts.items():   # withdrawn or rejected in the hub since
+            if hub and entry.get("by") == "routines" and entry["status"] == "approved" and ref not in sends \
+                    and queue.get(ref, {}).get("statut") != "valide":
+                entry["status"] = "pending"
         save()
         for ref in sorted(set(drafts) | {k for k in queue if k.startswith(f"{name}/reply/")}):
             if ref in sends or drafts.get(ref, {}).get("status") == "rejected":

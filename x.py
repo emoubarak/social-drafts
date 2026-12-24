@@ -47,7 +47,7 @@ def problems(cfg: dict, text: str, visual: str | None = None, source_text: str =
 def all_problems(cfg: dict, post: dict, source_text: str) -> list[str]:
     out = problems(cfg, post.get("text", ""), post.get("visual"), source_text)
     if cfg.get("farcaster"):
-        out += [f"farcaster: {p}" for p in farcaster.problems(cfg, post.get("farcaster", ""))]
+        out += [f"farcaster: {p}" for p in farcaster.problems(cfg, post.get("farcaster", ""), post.get("visual"))]
     return out
 
 
@@ -143,7 +143,7 @@ def generate_week(name: str, monday: dt.date, batch: dict | None = None, regener
             if cfg.get("farcaster"):
                 post["farcaster_text"] = (p.get("farcaster") or "").strip() or farcaster.default_text(cfg, post["text"])
             post["findings"] = problems(cfg, post["text"], p.get("visual"), source_text) + (
-                [f"farcaster: {q}" for q in farcaster.problems(cfg, post["farcaster_text"])] if cfg.get("farcaster") else [])
+                [f"farcaster: {q}" for q in farcaster.problems(cfg, post["farcaster_text"], p.get("visual"))] if cfg.get("farcaster") else [])
             posts[f"post{i}"] = post
         week = {"week": monday.isoformat(), "folder": folder, "batch": batch, "posts": posts}
         common.write_json(path, week)
@@ -170,10 +170,12 @@ def settle(post: dict, ref: str, done: list, alerts: list) -> bool:
     return "to_click" in states
 
 
-def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list) -> None:
+def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list, save) -> None:
     """Prepares the Farcaster cast; a failure before the click is retried at the next run, a few times."""
     previous = post["send"].get("farcaster", {})
     media = approval.media_paths(cfg, week, post)
+    post["send"]["farcaster"] = {"task": None, "state": "preparing", "tries": previous.get("tries", 0)}
+    save()   # written before anything opens: never typed twice
     try:
         task = farcaster.prepare(cfg, ref, post.get("farcaster_text") or (post["text"] if post.get("only") else
                                  farcaster.default_text(cfg, post["text"])), media[0] if media else None, post.get("channel"))
@@ -182,8 +184,10 @@ def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list) 
         again = isinstance(e, agents.BeforeClick) and tries <= RETRIES
         post["send"]["farcaster"] = {"task": None, "state": "retry" if again else "abandoned", "tries": tries}
         alerts.append(f"{ref}: not prepared on Farcaster ({e})" + (", retried at the next run" if again else ""))
+        save()
         return
     post["send"]["farcaster"] = {"task": task, "state": "to_click"}
+    save()
     done.append(f"{ref} typed into Farcaster (task #{task}): click Cast in browser-agents")
 
 
@@ -204,7 +208,7 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
                     waiting = waiting or post.get("status") == "typed"
                     continue
                 if post["send"].get("farcaster", {}).get("state") == "retry":
-                    cast(cfg, week, post, ref, done, alerts)
+                    cast(cfg, week, post, ref, done, alerts, lambda: common.write_json(path, week))
                 waiting = settle(post, ref, done, alerts) or waiting
                 draft = drafts.get(post.get("draft", {}).get("ref", ""))
                 if draft and post["status"] == "published":
@@ -248,7 +252,7 @@ def schedule(name: str, dry_run: bool = False, now: dt.datetime | None = None) -
                     done.append(f"{ref} typed into X (task #{task}): click Post in browser-agents")
                     common.write_json(path, week)
                 if cfg.get("farcaster"):
-                    cast(cfg, week, post, ref, done, alerts)
+                    cast(cfg, week, post, ref, done, alerts, lambda: common.write_json(path, week))
                     settle(post, ref, done, alerts)
                 common.write_json(path, week)
                 return done, alerts

@@ -14,13 +14,20 @@ def default_text(cfg: dict, x_text: str) -> str:
     return text if not link or text.endswith(link) else f"{text}\n\n{link}"
 
 
-def problems(cfg: dict, text: str) -> list[str]:
+def problems(cfg: dict, text: str, visual: str | None = None) -> list[str]:
     f = cfg["farcaster"]
     out = checks.problems(text, {**cfg, "max_chars": None, "max_hashtags": 0, "allowed_hashtags": None, "links": {}})
     size = len(text.encode())
     if size > f.get("bytes", 1024):
         out.append(f"too long ({size} bytes, {f.get('bytes', 1024)} at most)")
     link = f.get("link")
+    if cfg.get("allowed_numbers") is not None:
+        bare = checks.URL.sub("", text)
+        out += [f"number {n} not allowed" for n in sorted(set(checks.NUMBER.findall(bare))) if n not in cfg["allowed_numbers"]]
+    v = cfg.get("visuals", {}).get(visual, {})
+    out += [f"the visual {visual} requires \"{w}\"" for w in v.get("require_all", []) if w.lower() not in text.lower()]
+    if v.get("require_any") and not any(w.lower() in text.lower() for w in v["require_any"]):
+        out.append(f"the visual {visual} requires one of {v['require_any']}")
     if link and (text.count(link) != 1 or not text.strip().endswith(link)):
         out.append(f"must contain {link} exactly once, as the last line")
     return out

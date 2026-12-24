@@ -99,7 +99,14 @@ class Hub(Agents):
         super().setUp()
         self.account(approval="routines")
         self.draft_x(approve=())
-        self.drafts = routines_gate.week_drafts(common.account("lanternfish-x"), WEEK.isoformat())
+        self.drafts = self.deposit("p1")
+
+    def deposit(self, run):
+        with mock.patch.dict("os.environ", {"ROUTINES_PASSAGE": str(self.tmp / run)}):
+            (self.tmp / run).mkdir(exist_ok=True)
+            out = routines_gate.week_drafts(common.account("lanternfish-x"), WEEK.isoformat())
+            routines_gate.deposit([dict(d) for d in out], "summary")
+        return out
 
     def valid(self, text):
         d = {**self.drafts[0], "texte": text, "passage": "p1", "id": 1, "statut": "valide"}
@@ -113,11 +120,40 @@ class Hub(Agents):
     def test_media_changed_since_the_draft_voids_the_approval(self):
         path = common.week_file("lanternfish-x", WEEK.isoformat())
         week = json.loads(path.read_text())
-        week["posts"]["post1"]["draft"]["media"] = "another"
+        week["posts"]["post1"]["draft"]["shown"] = "another"
         common.write_json(path, week)
         with mock.patch.object(routines_gate, "call", self.valid("Text.")):
             x.schedule("lanternfish-x", now=LATE)
         self.assertEqual(self.admin.calls, [])
+
+
+    def sync(self, call):
+        with mock.patch.object(routines_gate, "call", call):
+            routines_gate.import_approvals(common.account("lanternfish-x"))
+        return self.week()["post1"]["status"]
+
+    def test_deposit_writes_the_run_folder(self):
+        self.assertEqual(len(json.loads((self.tmp / "p1/brouillons.json").read_text())), 2)
+        self.assertEqual((self.tmp / "p1/resultat.md").read_text(), "summary")
+
+    def test_approval_of_an_older_run_is_ignored(self):
+        old = self.valid("Old text.")
+        self.deposit("p2")
+        self.assertEqual(self.sync(old), "pending")
+
+    def test_terminal_decision_is_not_undone(self):
+        self.assertEqual(self.sync(self.valid("Text.")), "approved")
+        approval.reject(f"lanternfish-x/{WEEK}/post1")
+        self.assertEqual(self.sync(self.valid("Text.")), "rejected")
+
+    def test_withdrawn_in_the_hub(self):
+        self.sync(self.valid("Text."))
+        self.assertEqual(self.sync(lambda *a: "[]"), "pending")
+
+    def test_manual_generate_keeps_the_waiting_draft(self):
+        with mock.patch.dict("os.environ", {"ROUTINES_PASSAGE": ""}):
+            self.assertEqual(routines_gate.week_drafts(common.account("lanternfish-x"), WEEK.isoformat()), [])
+        self.assertEqual(self.week()["post1"]["draft"]["passage"], "p1")
 
 
 class Replies(Agents):
@@ -144,6 +180,19 @@ class Replies(Agents):
         _, alerts = replies.send("lanternfish-x")
         self.assertTrue(alerts)
         self.assertNotIn("type", [c[0] for c in self.admin.calls])
+
+    def test_reply_withdrawn_in_the_hub_is_not_sent(self):
+        self.account(approval="routines")
+        state = replies.load("lanternfish-x")
+        state["drafts"][self.ref].update(status="approved", by="routines")
+        common.write_json(replies.state_file("lanternfish-x"), state)
+        with mock.patch.object(routines_gate, "call", lambda *a: "[]"):
+            self.assertEqual(replies.send("lanternfish-x"), ([], []))
+        self.assertEqual(self.admin.calls, [])
+
+    def test_farcaster_checks_keep_the_account_rules(self):
+        cfg = {"farcaster": {}, "allowed_numbers": ["18"], "visuals": {"v": {"require_all": ["18+"]}}}
+        self.assertEqual(len(farcaster.problems(cfg, "Win 500 today", "v")), 2)
 
     def test_ambiguous_text_is_dropped(self):
         page = {"links": [{"u": "https://x.com/other/status/1", "t": "2m"}],
