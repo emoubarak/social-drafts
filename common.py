@@ -68,9 +68,9 @@ def task(cfg: dict, kind: str) -> str:
 
 
 def channel(cfg: dict) -> str:
-    """Buffer channel id (or x:handle): environment first, so that account files can be shared without it."""
+    """Buffer channel id (or x-account): environment first, so that account files can be shared without it."""
     if cfg.get("platform") == "x":
-        return "x:" + cfg.get("handle", "")
+        return "x-" + cfg["id"]
     return os.environ.get("BUFFER_CHANNEL_" + cfg["id"].upper().replace("-", "_")) or cfg.get("buffer_channel", "")
 
 

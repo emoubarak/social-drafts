@@ -9,7 +9,7 @@ GET  /api/status              health check
 GET  /media/<account>/<path>  post visuals
 GET  /avatar/<id>             picture of a Buffer channel, cached (LinkedIn links expire)
 
-A project (projects.json) groups channels: Buffer channel ids, and x:<handle> for X accounts. A post's state comes
+A project (projects.json) groups channels: Buffer channel ids, and x-<account> for X accounts. A post's state comes
 from the furthest source that knows it: Buffer or the browser task > the approval hub draft > the local store.
 Approving stays in the hub or the terminal.
 """
@@ -71,20 +71,23 @@ def media_url(account, folder, name):
 
 
 def media_file(rel):
+    """<account>/<folder>/<file>, or <account>/<file> for media published flat."""
     parts = rel.split("/")
-    if len(parts) != 3 or any(p in ("", ".", "..") for p in parts) or parts[2] == "index.html":
+    if len(parts) not in (2, 3) or any(p in ("", ".", "..") for p in parts) or parts[-1] == "index.html":
         return None
-    account, folder, name = parts
-    for f in (common.DATA / account / "media" / folder / name, common.PUBLIC / account / folder / name):
-        if f.is_file():
-            return f
-    return None
+    places = [common.PUBLIC.joinpath(*parts)]
+    if len(parts) == 3:
+        places.insert(0, common.DATA / parts[0] / "media" / parts[1] / parts[2])
+    return next((f for f in places if f.is_file()), None)
 
 
 def from_url(url):
     """Public URL of a media -> the same file served here."""
-    m = re.search(r"/([^/]+)/([^/]+)/([^/]+)$", url or "")
-    return media_url(*m.groups()) if m else None
+    base = os.environ.get("SOCIAL_MEDIA_BASE_URL", "").rstrip("/")
+    if not base or not (url or "").startswith(base + "/"):
+        return None
+    rel = url[len(base) + 1:]
+    return f"/media/{rel}" if media_file(rel) else None
 
 
 def utc(s):
@@ -300,7 +303,7 @@ def collect():
         fmt = "carousel" if src.endswith(".pdf") else "video" if src.endswith(".mp4") else "text"
         m = re.search(r"/([^/]+)/(\d{4}-\d{2}-\d{2})-[0-9a-f]+/[^/]+$", src)
         ref = f"{m[1]}/{m[2]}/{fmt}" if m else None
-        here = from_url(src) if m else None
+        here = from_url(src)
         cover = from_url(src[:-4] + "-cover.jpg") if fmt == "carousel" else here if fmt == "text" else None
         status = "replaced" if ref in current and bp.get("status") != "sent" else status_of(bp, None, {})
         posts.append({"ref": None, "account": bp["account"], "format": fmt, "topic": "", "title": "",
