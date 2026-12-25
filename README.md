@@ -1,6 +1,6 @@
 # social-drafts
 
-<p align="center"><img src="docs/banner.svg" alt="social-drafts: a week of social posts, drafted from your documents, approved by you" width="100%"></p>
+<p align="center"><img src="docs/banner.svg" alt="social-drafts: a week of social posts, drafted from your documents, approved by you" width="640"></p>
 
 **Get a week of posts drafted from your own documents, and nothing goes out until you approve it.**
 
@@ -22,7 +22,16 @@ social-drafts doctor
 
 Then try it offline on a fictional account (generation also needs Chrome or Chromium and `pdftoppm`):
 
-<p align="center"><img src="docs/first-run.svg" alt="social-drafts generate, list and schedule --dry-run on the example account" width="100%"></p>
+```text
+$ social-drafts generate lanternfish --week 2030-01-07 --from-file examples/lanternfish.json
+lanternfish/2030-01-07/carousel  [pending]  265 characters
+lanternfish/2030-01-07/text  [pending]  241 characters
+$ social-drafts list
+pending    lanternfish/2030-01-07/carousel  Two people answer the same email. A third one gets no answer
+pending    lanternfish/2030-01-07/text  Ask your team one question today: who replies to the oldest
+$ social-drafts schedule lanternfish --dry-run
+Nothing to schedule.
+```
 
 There is nothing to build or install with pip. `install --enable` also starts the dashboard. Update with `git pull`.
 `uninstall` removes the unit and keeps the config and secrets (`--purge` removes them; accounts and data stay).
