@@ -6,3 +6,6 @@ public/
 .venv/
 x-tokens/
 config.toml
+
+# your settings and data, never committed to this repository
+/instance/
