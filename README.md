@@ -23,13 +23,16 @@ social-drafts doctor
 Then try it offline on a fictional account (generation also needs Chrome or Chromium and `pdftoppm`):
 
 ```text
-$ social-drafts generate lanternfish --week 2030-01-07 --from-file examples/lanternfish.json
+$ social-drafts generate lanternfish \
+    --week 2030-01-07 \
+    --from-file examples/lanternfish.json
 lanternfish/2030-01-07/carousel  [pending]  265 characters
 lanternfish/2030-01-07/text  [pending]  241 characters
 $ social-drafts list
 pending    lanternfish/2030-01-07/carousel  Two people answer the same email. A third one gets no answer
 pending    lanternfish/2030-01-07/text  Ask your team one question today: who replies to the oldest
-$ social-drafts schedule lanternfish --dry-run
+$ social-drafts schedule lanternfish \
+    --dry-run
 Nothing to schedule.
 ```
 
