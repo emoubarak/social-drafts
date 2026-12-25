@@ -1,10 +1,39 @@
 # social-drafts
 
-Drafts a week of social posts per account with a language model, for someone who wants to approve every post before
-it goes out: LinkedIn through Buffer, X and Farcaster through a logged-in browser where the final click stays yours
-(an account can be set to post on approval).
+<p align="center"><img src="docs/banner.svg" alt="social-drafts: a week of social posts, drafted from your documents, approved by you" width="100%"></p>
+
+**Get a week of posts drafted from your own documents, and nothing goes out until you approve it.**
+
+- A carousel PDF, a vertical video or a text post with an image, written by the model you choose.
+- Checks report forbidden words, numbers absent from your sources and signs of machine-written copy.
+- LinkedIn through Buffer; X and Farcaster in a logged-in browser where you click Post, unless you set an account to post on approval.
 
 ![A carousel rendered from the fictional Lanternfish example account](docs/carousel.png)
+
+## Install
+
+```sh
+git clone https://github.com/emoubarak/social-drafts
+mkdir -p ~/.local/bin
+ln -s "$PWD/social-drafts/social-drafts" ~/.local/bin/social-drafts
+social-drafts install            # writes the commented config and the dashboard's systemd user unit, enables nothing
+social-drafts doctor
+```
+
+Then try it offline on a fictional account (generation also needs Chrome or Chromium and `pdftoppm`):
+
+<p align="center"><img src="docs/first-run.svg" alt="social-drafts generate, list and schedule --dry-run on the example account" width="100%"></p>
+
+There is nothing to build or install with pip. `install --enable` also starts the dashboard. Update with `git pull`.
+`uninstall` removes the unit and keeps the config and secrets (`--purge` removes them; accounts and data stay).
+
+### Requirements
+
+- Python 3.11 or later, standard library only. Linux or macOS (file locks use `fcntl`).
+- Chrome or Chromium and `pdftoppm` (poppler) to render the media.
+- For generation: a model you choose, as a command line agent or an OpenAI-compatible endpoint. There is no default.
+- For scheduling: a Buffer account with an API key, and a public place for the media files.
+- For videos: `ffmpeg` and `ffprobe`. For X and Farcaster: [browser-agents](https://github.com/emoubarak/browser-agents).
 
 ## Features
 
@@ -17,27 +46,6 @@ it goes out: LinkedIn through Buffer, X and Farcaster through a logged-in browse
 - Scheduling in Buffer: next free slot, never earlier than planned.
 - Optional modules, off unless configured: X and Farcaster through browser-agents, the official X API, reply drafts under
   named accounts, approvals in your own review page, web dashboard.
-
-## Install
-
-```sh
-git clone https://github.com/emoubarak/social-drafts
-mkdir -p ~/.local/bin
-ln -s "$PWD/social-drafts/social-drafts" ~/.local/bin/social-drafts
-social-drafts install            # writes the commented config and the dashboard's systemd user unit, enables nothing
-social-drafts doctor
-```
-
-There is nothing to build or install with pip. `install --enable` also starts the dashboard. Update with `git pull`.
-`uninstall` removes the unit and keeps the config and secrets (`--purge` removes them; accounts and data stay).
-
-### Requirements
-
-- Python 3.11 or later, standard library only. Linux or macOS (file locks use `fcntl`).
-- Chrome or Chromium and `pdftoppm` (poppler) to render the media.
-- For generation: a model you choose, as a command line agent or an OpenAI-compatible endpoint. There is no default.
-- For scheduling: a Buffer account with an API key, and a public place for the media files.
-- For videos: `ffmpeg` and `ffprobe`. For X and Farcaster: [browser-agents](https://github.com/emoubarak/browser-agents).
 
 ## Use
 
