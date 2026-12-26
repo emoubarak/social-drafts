@@ -1,14 +1,28 @@
+<div align="center">
+
 # social-drafts
 
-<p align="center"><img src="docs/banner.svg" alt="social-drafts: a week of social posts, drafted from your documents, approved by you" width="640"></p>
+**Draft a week of social posts (carousels, vertical videos, text) from your own documents with anti-AI copy checks and human approval.**
 
-**Get a week of posts drafted from your own documents, and nothing goes out until you approve it.**
+[![License: MIT](https://img.shields.io/badge/license-MIT-3a9bff)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3a9bff)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-30d158)
+![Engine](https://img.shields.io/badge/engine-any%20LLM-7c5cff)
 
-- A carousel PDF, a vertical video or a text post with an image, written by the model you choose.
-- Checks report forbidden words, numbers absent from your sources and signs of machine-written copy.
-- LinkedIn through Buffer; X and Farcaster in a logged-in browser where you click Post, unless you set an account to post on approval.
+<p>
+  <a href="#install">Quick Start</a> ·
+  <a href="#requirements">Requirements</a>
+</p>
 
-![A carousel rendered from the fictional Lanternfish example account](docs/carousel.png)
+<img src="docs/carousel.png" alt="Carousel rendered from the fictional Lanternfish example account" width="90%">
+
+</div>
+
+---
+
+- **Multi-format drafting:** generates carousel PDFs, vertical videos, or image+text posts using any LLM you configure.
+- **Automated copy linting:** flags forbidden words, unsourced numbers, and telltale machine-written phrasing before you read a draft.
+- **Human-approved publishing:** schedules LinkedIn via Buffer and prepares X/Farcaster drafts in a logged-in browser where you keep the final click.
 
 ## Install
 
