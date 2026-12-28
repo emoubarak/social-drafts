@@ -30,12 +30,12 @@ icons: "SVG inline style Lucide · trait 1.6 · 14/16 px · currentColor"
 A quiet social desk: neutral surfaces, flat rows separated by hairlines, quiet status pills and project dots; only real states (to review, scheduled, failed) carry color.
 
 ## Chrome vs Moments
-- **Chrome (95 %)**: light canvas `#f5f5f6` / surface `#ffffff`, dark `#141414` / `#1a1a1a`, borders 6.5–13 %, zero shadows on cards, one neutral solid primary.
-- **Signature**: post visuals when present (real cover/video), project color dots, quiet status pills and metric numbers.
+- **Chrome (95 %)**: light canvas `#f5f5f6` / surface `#ffffff`, dark `#141414` / `#1a1a1a`, borders 6.5–13 %, zero shadows on cards, primary action in blue `accent`.
+- **Signature**: blue primary action, active nav/filter accents and selected chips, post visuals when present (real cover/video), project color dots, quiet status pills and metric numbers.
 
 ## Token Intent
-- `action-primary`: the single solid neutral action of the view (Review when posts wait, Retry in an error). Alerts and post actions stay quiet.
-- `accent`: links, focus ring, active mobile nav icon, custom dots; never a fill on cards or nav rows.
+- `action-primary`: the primary action of the view (Review when posts wait, Retry in an error) uses the blue `accent`, its ink and hover; alerts and post actions stay quiet.
+- `accent`: primary buttons, links, focus ring, active nav icon, selected filter chips, Full text summary and custom dots; card and nav row surfaces stay neutral.
 - `ok` / `warn` / `run` / `bad` / `idle`: real post or connection state only, as quiet tinted pill/dot/text.
 - `mono`: never on labels; reserved for data paths.
 

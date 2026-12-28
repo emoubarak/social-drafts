@@ -9,12 +9,12 @@ html{scroll-padding-top:20px}
 #nav a svg{width:18px;height:18px;color:var(--mut)}
 #nav a .n{margin-left:auto;font-size:12px;font-weight:500;color:var(--mut);font-variant-numeric:tabular-nums}
 #nav a.on{background:var(--sel);font-weight:600}
-#nav a.on svg{color:var(--fg)}
+#nav a.on svg{color:var(--acc)}
 #nav a.sub{font-size:13px;padding:6px 10px;color:var(--mut)}
 #nav a.sub.on{color:var(--fg);background:var(--hover)}
 #nav h4{margin:14px 10px 4px;font-size:12px;font-weight:500;color:var(--mut)}
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;font-size:12px;font-weight:600}
-.badge.warn{background:var(--warnb);color:var(--warn)}
+.badge.warn{background:var(--warn);color:var(--card)}
 .side-bas{margin-top:auto;display:grid;gap:8px}
 .side-bas .btn{justify-content:flex-start}
 .lu{font-size:12px;padding:0 4px;color:var(--mut)}
@@ -90,9 +90,9 @@ tbody tr[data-go]:focus-visible{outline:2px solid var(--acc);outline-offset:-2px
 .filters.sel{gap:10px}
 .filter-f{display:grid;gap:4px;min-width:170px}
 .filter-f>span{font-size:12px;font-weight:500;color:var(--mut)}
-.chip{display:inline-flex;align-items:center;gap:5px;background:var(--bg-raised,var(--zone));color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;font-weight:500}
+.chip{display:inline-flex;align-items:center;gap:5px;background:var(--accsoft);color:var(--acc);border:1px solid transparent;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:500}
 .chip:hover{text-decoration:none;background:var(--hover)}
-.chip svg{width:12px;height:12px;color:var(--mut)}
+.chip svg{width:12px;height:12px;color:currentColor}
 
 .week{margin-top:18px}
 .week h3{font:600 14px/1.2 var(--font-d);letter-spacing:-.005em;margin:0 0 8px;display:flex;align-items:center;gap:8px}
@@ -115,9 +115,9 @@ tbody tr[data-go]:focus-visible{outline:2px solid var(--acc);outline-offset:-2px
 .topic{font-size:12.5px;color:var(--mut);font-weight:500}
 .err{color:var(--bad);font-size:13px;font-weight:600}
 .hook{margin:0;font-weight:600;font-size:14.5px;line-height:1.4}
-.full summary{cursor:pointer;color:var(--mut);font-size:12.5px;font-weight:500;list-style:none;width:max-content;display:inline-flex;align-items:center;gap:5px}
+.full summary{cursor:pointer;color:var(--acc);font-size:12.5px;font-weight:500;list-style:none;width:max-content;display:inline-flex;align-items:center;gap:5px}
 .full summary::-webkit-details-marker{display:none}
-.full summary svg{width:12px;height:12px;color:var(--mut);transition:transform .15s var(--ease)}
+.full summary svg{width:12px;height:12px;color:currentColor;transition:transform .15s var(--ease)}
 .full[open] summary svg{transform:rotate(90deg)}
 .full .txt{white-space:pre-wrap;font-size:13.5px;margin-top:6px;color:var(--fg)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:4px}
