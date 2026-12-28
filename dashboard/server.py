@@ -150,7 +150,7 @@ def local_status(draft, post, with_hub):
 
 
 def status_x(draft, post, with_hub=False):
-    """X: typed into X (and Farcaster) by browser-agents, then the person's own click."""
+    """X: typed into X (and Farcaster) by browsie, then the person's own click."""
     send = post.get("send") or {}
     states = [s.get("state") for s in send.values()]
     if not states:
@@ -166,7 +166,7 @@ def status_x(draft, post, with_hub=False):
 
 def live_send(post, task_status):
     """The store is only rewritten by the scheduled runs (paused = never): every click it still shows as waiting is
-    checked in browser-agents now. Returns (a corrected copy, False if a task could not be read)."""
+    checked in browsie now. Returns (a corrected copy, False if a task could not be read)."""
     out, checked = {**post, "send": {k: dict(v) for k, v in (post.get("send") or {}).items()}}, True
     for s in out["send"].values():
         if s.get("state") != "to_click":
@@ -189,11 +189,11 @@ def x_error(post):
         return "Outcome of the X API send unknown: check X, then run social-drafts reopen <post> --posted or --deleted"
     if state.get("state") == "abandoned" and post.get("api_tries"):
         return "The X API refused the post"
-    return "browser-agents task ended without the post"
+    return "Browsie task ended without the post"
 
 
 def click_of(post):
-    """Which button waits for the person: (button, browser-agents task)."""
+    """Which button waits for the person: (button, browsie task)."""
     send = post.get("send") or {}
     for platform, button in (("x", "Post"), ("farcaster", "Cast")):
         if send.get(platform, {}).get("state") == "to_click":
@@ -255,7 +255,7 @@ def collect():
             buffer_ok, _ = False, errors.append(f"Buffer posts of {ch.get('displayName')} not readable ({e})")
     channels = channels + [{"id": channel_of[n], "name": c.get("handle", n), "displayName": c.get("name", n),
                             "service": "twitter", "type": "",
-                            "via": "x-api" if common.publisher(c) == "api" else "browser-agents"}
+                            "via": "x-api" if common.publisher(c) == "api" else "browsie"}
                            for n, c in accounts_cfg.items() if c.get("platform") == "x"]
     posts, used, current = [], set(), {}
     for name, c in accounts_cfg.items():
@@ -269,7 +269,7 @@ def collect():
                 if is_x and post.get("send"):
                     post, checked = live_send(post, agents.task_status)
                     if not checked:
-                        errors.append(f"browser-agents not readable: the click waiting on {ref} could not be checked")
+                        errors.append(f"Browsie not readable: the click waiting on {ref} could not be checked")
                 click, task = click_of(post)
                 current[ref] = post.get("buffer_post")
                 bp = bps.get(post.get("buffer_post"))
@@ -350,13 +350,13 @@ def collect():
         if a["disconnected"]:
             alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']} is disconnected in Buffer", "fix": "Reconnect the channel in Buffer"})
         if a["failed"]:
-            via_x = a["via"] == "browser-agents"
+            via_x = a["via"] == "browsie"
             if a["via"] == "x-api":
                 alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {a['failed']} post(s) failed",
                                "fix": "Check X, then run social-drafts reopen on the post"})
             else:
                 alerts.append({"sev": "bad", "account": a["id"], "text": f"{a['name']}: {a['failed']} post(s) failed" + ("" if via_x else " in Buffer"),
-                               "fix": "See the task in browser-agents" if via_x else "Open Buffer to retry or delete",
+                               "fix": "See the task in Browsie" if via_x else "Open Buffer to retry or delete",
                                **({"link": url["agents"], "act": "Open"} if via_x else {})})
         miss = sum(p["status"] == "missing" for p in posts if p["account"] == a["id"])
         if miss:
@@ -369,7 +369,7 @@ def collect():
             unsure = any(p.get("unverified") for p in posts if p["account"] == a["id"] and p["status"] == "to_click")
             alerts.append({"sev": "warn", "account": a["id"], "text": f"{a['name']}: {a['to_click']} post(s) typed in, " +
                            (f"may be waiting for your click on {word} (could not verify)" if unsure else f"waiting for your click on {word}"),
-                           "fix": f"Open the task in browser-agents and click {word}", "link": url["agents"], "act": "Open"})
+                           "fix": f"Open the task in Browsie and click {word}", "link": url["agents"], "act": "Open"})
         paused = any(t in pauses for t in a["tasks"])   # paused on purpose: an empty week is not something to fix
         if a["automated"] and a["via"] == "buffer" and not paused and buffer_ok and not (a["next_due"] and a["next_due"] <= week_ahead):
             alerts.append({"sev": "warn", "account": a["id"], "text": f"{a['name']} has nothing scheduled in the next 7 days", "fix": "Check the weekly drafts task and the review queue in the review queue"})

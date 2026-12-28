@@ -13,7 +13,7 @@ TEMPLATE = """# social-drafts configuration. Every key is optional; see the READ
 # organization_id = ""
 # media_base_url = ""
 # [agents]
-# command = "~/browser-agents/bin/admin"
+# command = "~/browsie/bin/admin"
 # [dashboard]
 # host = "127.0.0.1"
 # port = 8500
@@ -147,7 +147,7 @@ def checks() -> list[tuple[str, str, str]]:
     agents = os.environ.get("SOCIAL_AGENTS_CMD")
     if any(common.publisher(c) == "browser" or c.get("farcaster") or c.get("replies") for c in x):
         ready = bool(agents) and os.access(common.expand(agents), os.X_OK)
-        out.append(("ok" if ready else "warning", "browser-agents", agents or "SOCIAL_AGENTS_CMD not set"))
+        out.append(("ok" if ready else "warning", "browsie", agents or "SOCIAL_AGENTS_CMD not set"))
     for c in x:
         if common.publisher(c) == "api":
             ready = bool(os.environ.get("X_CLIENT_ID")) and xapi.token_file(c["id"]).is_file()

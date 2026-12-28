@@ -1,5 +1,5 @@
 """Replies under recent posts of named accounts (X). The model drafts a reply or nothing, a person approves it, it is
-typed under the post by browser-agents and the click "Reply" stays with the person, unless the account sets
+typed under the post by browsie and the click "Reply" stays with the person, unless the account sets
 "replies": {"auto_click": true}: the approval then stands for that click.
 
 X forbids unsolicited automated replies and replies picked by keyword search, and may suspend accounts driven by

@@ -1,4 +1,4 @@
-"""Adapter for browser-agents (https://github.com/emoubarak/browser-agents), used for X and Farcaster.
+"""Adapter for browsie (https://github.com/emoubarak/browsie), used for X and Farcaster.
 
 It opens the composer in a logged-in browser profile, types the approved text, attaches the media, reads everything
 back and stops: the task is left waiting for a person's own click. The one exception is a caller that passes
@@ -23,7 +23,7 @@ class BeforeClick(RuntimeError):
 def admin(*args, stdin: str | None = None, timeout: int = 300) -> str:
     command = os.environ.get("SOCIAL_AGENTS_CMD")
     if not command:
-        raise common.Refused("SOCIAL_AGENTS_CMD is not set (path of the browser-agents bin/admin)")
+        raise common.Refused("SOCIAL_AGENTS_CMD is not set (path of the browsie bin/admin)")
     r = subprocess.run([command, *args], input=stdin, capture_output=True, text=True, timeout=timeout)
     if r.returncode:
         raise RuntimeError(f"admin {' '.join(args[:2])}: {(r.stderr or r.stdout).strip()[-300:]}")
@@ -80,7 +80,7 @@ def approval_words(section: dict) -> str | None:
 
 def click_final(task: int, button: str, text: str, words: str, tries: int = 4, pause: int = 20) -> bool:
     """Clicks the final button and checks that the text left the composer. A button still disabled is tried again.
-    False when the text is still there: the click then stays with the person. `words` is the approval browser-agents
+    False when the text is still there: the click then stays with the person. `words` is the approval browsie
     records for a final click."""
     start = text.strip().splitlines()[0][:40]
     for _ in range(tries):
@@ -128,7 +128,7 @@ def prepare(profile: str, goal: str, text: str, media: Path | None = None, targe
         if auto_click:
             clicking = True   # from here on the post may be out: never reported as retryable
             if click_final(task, target["button"], text, auto_click):
-                # the result comes first: browser-agents refuses to close a notifying task without one
+                # the result comes first: browsie refuses to close a notifying task without one
                 if target.get("notify"):
                     admin("task", "result", str(task), f"{target['name']} published: {target.get('proof') or goal}")
                 admin("task", "set", str(task), "termine", "--detail", f"{goal}: published by the script after approval")

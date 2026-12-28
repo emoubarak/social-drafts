@@ -1,5 +1,5 @@
 """X accounts ("platform": "x"): a week of short posts written from the account's documents, then each approved post
-typed into X (and Farcaster) by browser-agents at its slot. The final click is the person's own, unless the account
+typed into X (and Farcaster) by browsie at its slot. The final click is the person's own, unless the account
 sets "auto_click": true: the approval then stands for that click. An account with "x_publisher": "api" sends the X post
 through the official API instead: there the approval is the publication."""
 import datetime as dt, json, re, secrets, shutil, subprocess
@@ -162,7 +162,7 @@ def settle(post: dict, ref: str, done: list, alerts: list) -> bool:
             done.append(f"{ref} posted on {platform} (task #{s['task']})")
         elif status in ("echec", "annulee"):
             s["state"] = "abandoned"
-            alerts.append(f"{ref}: browser-agents task #{s['task']} ({platform}) ended {status}, nothing was posted")
+            alerts.append(f"{ref}: browsie task #{s['task']} ({platform}) ended {status}, nothing was posted")
     states = [s["state"] for s in post.get("send", {}).values()]
     if "sending" in states:
         post["status"] = "sending"   # X API, outcome unknown: a person decides
@@ -181,7 +181,7 @@ def typed(ref: str, platform: str, button: str, task: int, words: str | None) ->
                 return f"{ref} published on {platform} (task #{task}, auto_click)"
         except Exception:
             pass   # unread: the next run settles it
-    return f"{ref} typed into {platform} (task #{task}): click {button} in browser-agents"
+    return f"{ref} typed into {platform} (task #{task}): click {button} in Browsie"
 
 
 def cast(cfg: dict, week: dict, post: dict, ref: str, done: list, alerts: list, save) -> None:

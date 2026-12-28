@@ -7,8 +7,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 // One colour per role: orange = you must act, blue = on its way, green = done, red = error, grey = idle.
 const STATUS = {
   review: ["warn", "To review", "Waiting for your approval in the review queue"],
-  approved: ["run", "Approved", "Goes out at its slot: into Buffer, or typed into X by browser-agents"],
-  to_click: ["warn", "Click Post", "Typed in by browser-agents: click the button there yourself"],
+  approved: ["run", "Approved", "Goes out at its slot: into Buffer, or typed into X by Browsie"],
+  to_click: ["warn", "Click Post", "Typed in by Browsie: click the button there yourself"],
   scheduled: ["run", "Scheduled", "In Buffer, posts on its own at this time"],
   paused: ["idle", "Paused", "Draft in Buffer, will not post on its own"],
   published: ["ok", "Published", "Posted"],
@@ -18,7 +18,7 @@ const STATUS = {
   written: ["idle", "Written", "Written, no draft found in the review queue"],
   missing: ["bad", "Not in Buffer", "Sent to Buffer, but Buffer no longer has it (deleted there?)"],
 };
-const onX = a => a.via === "browser-agents" || a.via === "x-api";
+const onX = a => a.via === "browsie" || a.via === "x-api";
 const FORMAT = {carousel: "Carousel", video: "Video", text: "Text post"};
 const SHOW = [["upcoming", "Upcoming"], ["needs", "Needs you"], ["published", "Published"], ["paused", "Paused"], ["all", "All"]];
 const NEEDS = ["review", "to_click", "failed", "missing"];   // the one definition of "Needs you" for posts
@@ -59,7 +59,7 @@ function stats(posts, accounts) {
   const n = s => posts.filter(p => p.status === s).length;
   const now = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
   const next = posts.filter(p => p.status === "scheduled" && p.due && p.due >= now).sort((x, y) => x.due.localeCompare(y.due))[0];
-  const buf = accounts.filter(a => a.free_slots);   // X accounts go through browser-agents, not Buffer
+  const buf = accounts.filter(a => a.free_slots);   // X accounts go through Browsie, not Buffer
   const used = buf.reduce((s, a) => s + a.scheduled, 0), cap = buf.reduce((s, a) => s + a.free_slots, 0);
   return {needs: posts.filter(p => NEEDS.includes(p.status)).length, sched: n("scheduled") + n("approved"), failed: n("failed"), next, nbuf: buf.length,
     pub7: posts.filter(p => p.status === "published" && p.due >= week).length, pub: n("published"), used, cap};
@@ -107,7 +107,7 @@ function postCard(p, showAccount = true) {
   const acts = [];
   if (p.file) acts.push(`<a class="btn mini" href="${esc(p.file)}" target="_blank" rel="noopener">Open ${p.format === "carousel" ? "PDF" : p.format === "video" ? "video" : "image"}</a>`);
   if (p.status === "review") acts.push(`<a class="btn mini pri" href="${esc(DATA.links.review)}" target="_blank" rel="noopener">Review</a>`);
-  if (p.status === "to_click") acts.push(`<a class="btn mini pri" href="${esc(DATA.links.agents)}" target="_blank" rel="noopener">Click ${esc(p.click || "Post")} in browser-agents${p.task ? ` (#${p.task})` : ""}</a>`);
+  if (p.status === "to_click") acts.push(`<a class="btn mini pri" href="${esc(DATA.links.agents)}" target="_blank" rel="noopener">Click ${esc(p.click || "Post")} in Browsie${p.task ? ` (#${p.task})` : ""}</a>`);
   if (onX(a) && p.status === "published" && !p.cast_only) acts.push(`<a class="btn mini" href="https://x.com/${esc(a.handle)}" target="_blank" rel="noopener">Open on X</a>`);
   if (!onX(a) && ["scheduled", "paused", "failed", "published"].includes(p.status)) acts.push(`<a class="btn mini" href="${esc(DATA.links.buffer)}" target="_blank" rel="noopener">Open Buffer</a>`);
   const late = p.due && new Date(p.due) < new Date() && !["published", "rejected", "replaced"].includes(p.status);
@@ -191,7 +191,7 @@ function vueProject(r) {
 }
 
 function vueAccounts() {
-  return `<div class="ptitle"><h1>Accounts</h1><p class="muted" title="Every channel connected in Buffer, plus the X accounts posted through browser-agents. Automated = its posts are written each week (accounts/&lt;name&gt;/account.json).">Buffer channels and X accounts. Automated = posts written weekly</p></div>${accountsTable(DATA.accounts)}`;
+  return `<div class="ptitle"><h1>Accounts</h1><p class="muted" title="Every channel connected in Buffer, plus the X accounts posted through Browsie. Automated = its posts are written each week (accounts/&lt;name&gt;/account.json).">Buffer channels and X accounts. Automated = posts written weekly</p></div>${accountsTable(DATA.accounts)}`;
 }
 
 function vueAccount(r) {
@@ -202,7 +202,7 @@ function vueAccount(r) {
     ["Project", `<a href="${href("project", {}, p.id)}">${dot(p)}${esc(p.name)}</a>`],
     ["Platform", `${SERVICE[a.service] || esc(a.service)}${a.type ? ` ${esc(a.type)}` : ""} · ${esc(a.handle || "")}`],
     ["Automation", a.via === "x-api" ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.account_name)}), published through the X API at their slot once approved`
-      : a.via === "browser-agents" ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.account_name)}), typed into X by browser-agents at their slot; you click Post`
+      : a.via === "browsie" ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.account_name)}), typed into X by Browsie at their slot; you click Post`
       : a.automated ? `${a.paused ? "Paused. " : ""}Weekly posts drafted (${esc(a.account_name)}): ${esc((a.formats || []).map(f => FORMAT[f] || f).join(", "))}` : "None: posts made by hand in Buffer"],
     a.automated ? ["Slots", esc(slotsTxt(a)) + " (Paris)"] : null,
     a.tasks?.length ? ["Scheduled tasks", a.tasks.map(esc).join(", ")] : null,

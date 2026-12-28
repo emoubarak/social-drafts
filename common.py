@@ -150,7 +150,7 @@ def account_names() -> list[str]:
 
 
 def publisher(cfg: dict) -> str:
-    """How an X account publishes: "browser" (browser-agents, the default) or "api" (official, paid)."""
+    """How an X account publishes: "browser" (browsie, the default) or "api" (official, paid)."""
     if cfg.get("platform") != "x":
         return "buffer"
     value = cfg.get("x_publisher", "browser")

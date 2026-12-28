@@ -1,4 +1,4 @@
-"""X, Farcaster, replies and the approval hub with a fake browser-agents: nothing is opened, nothing is published."""
+"""X, Farcaster, replies and the approval hub with a fake browsie: nothing is opened, nothing is published."""
 import datetime as dt, json, re, time, unittest
 from unittest import mock
 

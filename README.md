@@ -59,7 +59,7 @@ There is nothing to build or install with pip. `install --enable` also starts th
 - Chrome or Chromium and `pdftoppm` (poppler) to render the media.
 - For generation: a model you choose, as a command line agent or an OpenAI-compatible endpoint. There is no default.
 - For scheduling: a Buffer account with an API key, and a public place for the media files.
-- For videos: `ffmpeg` and `ffprobe`. For X and Farcaster: [browser-agents](https://github.com/emoubarak/browser-agents).
+- For videos: `ffmpeg` and `ffprobe`. For X and Farcaster: [browsie](https://github.com/emoubarak/browsie).
 
 ## Features
 
@@ -70,7 +70,7 @@ There is nothing to build or install with pip. `install --enable` also starts th
   numbers absent from the sources, conditional mentions, signs of machine-written copy.
 - Review on the command line: show, edit, approve, reject.
 - Scheduling in Buffer: next free slot, never earlier than planned.
-- Optional modules, off unless configured: X and Farcaster through browser-agents, the official X API, reply drafts under
+- Optional modules, off unless configured: X and Farcaster through browsie, the official X API, reply drafts under
   named accounts, approvals in your own review page, web dashboard.
 
 ## Use
@@ -114,7 +114,7 @@ listens on 127.0.0.1, and another address is your choice in the config, on a pri
 ### X and Farcaster
 
 An account with `"platform": "x"` (see `accounts/lanternfish-x`) gets one post per slot. Set `[agents] command` to
-the `bin/admin` of browser-agents, and `"browser_profile"` to a profile logged in to the account. Run
+the `bin/admin` of browsie, and `"browser_profile"` to a profile logged in to the account. Run
 `social-drafts schedule <account>` every hour: it types at most one approved post, reads it back, and leaves the
 task waiting. **You click Post** (and Cast), unless the account sets `auto_click` (below). It never types a second post
 while one waits.
@@ -127,7 +127,7 @@ Extra keys: `handle`, `rules`, `plan` (`[{"pillar", "visual"}]`), `visuals` (`{"
 
 `"auto_click": true` (off by default, JSON `true` only) makes your approval the click. The engine types the approved
 text, clicks the final button and checks that the composer is empty. If the text is still there after four tries, the
-task waits for your click as usual. browser-agents records the words of that approval in the task: set them with
+task waits for your click as usual. browsie records the words of that approval in the task: set them with
 `auto_click_words`. At the top of `account.json` it covers posts ("Post") and casts ("Cast"); inside `"replies"` it
 covers replies ("Reply"). The two are independent. A script that presses the button raises the risk of suspension.
 
@@ -196,7 +196,7 @@ media_publish_command = ""            # uploads public/ there, {dir} is replaced
 # scheduled_limit = 10
 
 [agents]
-command = "~/browser-agents/bin/admin"
+command = "~/browsie/bin/admin"
 
 [checks]                              # optional external text check, {file} is replaced
 command = ""
@@ -234,10 +234,10 @@ the hub's job), run a browser of its own, read analytics, or decide what is true
 | Data or action | How | Why |
 |---|---|---|
 | LinkedIn | Buffer GraphQL API | official, scheduled by Buffer |
-| X posts, default | a logged-in browser through browser-agents | no fee |
+| X posts, default | a logged-in browser through browsie | no fee |
 | X posts, `"x_publisher": "api"` | [X API](https://docs.x.com/x-api/posts/create-post) | official, paid per post |
-| X replies and the posts they answer | browser-agents | the API refuses unsummoned replies and reading is paid |
-| Farcaster | browser-agents | no documented official endpoint, see below |
+| X replies and the posts they answer | browsie | the API refuses unsummoned replies and reading is paid |
+| Farcaster | browsie | no documented official endpoint, see below |
 | Sources of the drafts | local files, git logs | yours |
 
 ### Posting on X: two ways, chosen per account
@@ -300,7 +300,7 @@ there `drafts.json` (a list of `title`, `context`, `text`, `platform`, `link`, `
 `media/`, and `result.md`. The hub must ignore any status or id found in that file. Without `DRAFTS_DIR`, nothing is
 deposited.
 
-**[browser-agents](https://github.com/emoubarak/browser-agents)**: X and Farcaster in a logged-in browser. Without it,
+**[browsie](https://github.com/emoubarak/browsie)**: X and Farcaster in a logged-in browser. Without it,
 those posts are not prepared; an X account on the API needs it only for Farcaster and replies.
 
 **Buffer**: LinkedIn. Without it, LinkedIn drafts can be written and reviewed, not sent.
