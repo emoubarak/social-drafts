@@ -22,7 +22,9 @@ D = toks(UICSS.split(':root[data-theme="dark"]')[1].split("@media")[0])
 def lum(h):
     h = h.lstrip("#")
     r, g, b = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    f = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+    def f(c):
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+
     return .2126 * f(r) + .7152 * f(g) + .0722 * f(b)
 
 
