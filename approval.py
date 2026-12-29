@@ -103,6 +103,10 @@ def describe(ref: str) -> str:
         lines += ["clips: " + ", ".join(week["batch"][fmt].get("clips", [])), "captions on the video:"]
         lines += ["  " + " ".join(c) for c in week["batch"][fmt].get("captions", [])]
         lines += ["  " + c for c in week["batch"][fmt].get("end", [])]
+    elif fmt == "image":
+        part = week["batch"][fmt]
+        entry = cfg.get("images", {}).get(part.get("image", ""), {})
+        lines += [f"image: {part.get('image', '')} — {entry.get('shows', '')}", f"alt: {part.get('alt', '')}"]
     elif week["batch"][fmt].get("visual"):
         visual = week["batch"][fmt]["visual"]
         lines += ["words on the image:"] + [f"  {visual[k]}" for k in ("kicker", "title", "text") if visual.get(k)]

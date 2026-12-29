@@ -20,8 +20,10 @@
 
 ---
 
-- **Multi-format drafting:** generates carousel PDFs, vertical videos, or image+text posts using any LLM you configure.
+- **Multi-format drafting:** generates carousel PDFs, vertical videos, image posts (real screenshots or a rendered card), memes or image+text posts using any LLM you configure.
+- **Varied weeks by design:** an optional account plan draws each week's kinds, pillars and angles from a seeded rotation, avoids recent repeats, tags every post, and can be measured across weeks.
 - **Automated copy linting:** flags forbidden words, unsourced numbers, and telltale machine-written phrasing before you read a draft.
+- **Metrics that come back:** reads Buffer post metrics, stores 48-hour and 7-day snapshots, and prints a per-kind, per-pillar, per-angle recap.
 - **Human-approved publishing:** schedules LinkedIn via Buffer and prepares X/Farcaster drafts in a logged-in browser where you keep the final click.
 
 ## Install
@@ -64,12 +66,20 @@ There is nothing to build or install with pip. `install --enable` also starts th
 ## Features
 
 - One folder per account: source documents, writing instructions, slots, colours and check rules.
-- Generator: a carousel PDF, a vertical video and/or a text post with an image per week, using only the account's
-  documents. X accounts: one short post per slot.
+- Generator: per week, one post per format of the account or the posts drawn from its `plan` (carousel PDF, vertical
+  video, text with a rendered card, image with a real screenshot, meme), using only the account's documents. X
+  accounts: one short post per slot.
 - Checks: forbidden words and regexes, sentence and post length, repeated words, hashtag count and allow list, links,
-  numbers absent from the sources, conditional mentions, signs of machine-written copy.
+  numbers absent from the sources, conditional mentions, signs of machine-written copy; per-kind rules override the
+  account's (`kind_rules`).
+- Weekly plan (`plan`): roles draw a kind, a pillar and an angle each week, seeded by the Monday date; kinds and
+  angles are distinct in a week, `max_per_week` caps any label, `cooldown_weeks` avoids the same role's recent kinds
+  and pillars. Each post keeps its role, pillar and angle in the week file, next to its `buffer_post` id.
 - Review on the command line: show, edit, approve, reject.
 - Scheduling in Buffer: next free slot, never earlier than planned.
+- Metrics: `stats` reads Buffer post metrics (`impressions`, `reach`, `engagementRate`, `reactions`, `comments`,
+  `shares`, video `views`…) and stores one snapshot at 48 hours and one at 7 days in `data/<account>/stats.jsonl`;
+  `recap` prints medians by kind, role, pillar and angle, marked `n<4: direction only` under four posts.
 - Optional modules, off unless configured: X and Farcaster through browsie, the official X API, reply drafts under
   named accounts, approvals in your own review page, web dashboard.
 
@@ -100,6 +110,9 @@ social-drafts reject lanternfish/2030-01-07/carousel
 social-drafts generate lanternfish --week 2030-01-07 --rewrite carousel "cover is too vague"
 social-drafts reopen lanternfish/2030-01-07/text      # after it reached Buffer
 social-drafts schedule lanternfish                    # real run
+social-drafts stats lanternfish --dry-run             # Buffer metrics, nothing stored
+social-drafts stats lanternfish                       # store the 48h / 7d snapshots
+social-drafts recap lanternfish                       # medians by kind, role, pillar, angle
 social-drafts serve                                   # dashboard on http://127.0.0.1:8500
 ```
 
@@ -156,7 +169,10 @@ Copy a folder in `accounts/` and edit `account.json`. Every check is optional: a
 |---|---|
 | `name`, `kind`, `language`, `timezone` | who the posts are for |
 | `slots` | `[["wed", "10:00"], ...]`, in the order of `formats` |
-| `formats` | `carousel`, `video`, `text` |
+| `formats` | `carousel`, `video`, `text`, `image`, `meme` — one post per format each week, unless `plan` is set |
+| `plan` | weekly draw: `roles`, `kinds` by role (repeat a kind to weight it), optional `pillars` by role, `angles`, `kind_pillars` / `kind_angles` per kind, `max_per_week`, `cooldown_weeks`; seeded by the Monday date |
+| `images` | for `image` posts: `{"key": {"file": "x.png", "shows": "what the screenshot shows"}}`; the model picks a key |
+| `kind_rules` | per-kind overrides of the account's check rules, e.g. `{"meme": {"max_chars": 220, "links_allowed": false}}` |
 | `clips`, `video_font` | for videos: `{"name": {"file", "shows"}}` |
 | `brand`, `pull_sources`, `fonts`, `swipe_label` | repeated brand sentence check, `git pull` of source repositories, font weights, cover label |
 | `external_check` | also run `SOCIAL_CHECK_CMD` on each text |

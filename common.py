@@ -120,7 +120,7 @@ def engine() -> dict:
 
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-FORMATS = ("carousel", "video", "text")        # LinkedIn through Buffer
+FORMATS = ("carousel", "video", "text", "image", "meme")        # LinkedIn through Buffer
 DEFAULT_FORMATS = ("carousel", "text")
 
 
@@ -135,6 +135,28 @@ def account(name: str) -> dict:
     if cfg.get("platform") == "x":   # one text post per slot, post1..postN
         cfg["formats"] = [f"post{i}" for i in range(1, len(cfg.get("slots", [])) + 1)]
         publisher(cfg)
+        return cfg
+    if cfg.get("plan") is not None:   # weekly plan: roles draw their kind, pillar and angle each week
+        plan = cfg["plan"]
+        if not isinstance(plan, dict) or not isinstance(plan.get("roles"), list) or not isinstance(plan.get("kinds"), dict):
+            raise Refused(f"{name}: plan needs roles (a list) and kinds (by role)")
+        roles = plan["roles"]
+        if not roles or len(roles) != len(set(roles)):
+            raise Refused(f"{name}: plan roles must be a non-empty list without repetition")
+        kinds = []
+        for role in roles:
+            choices = plan["kinds"].get(role)
+            if not isinstance(choices, list) or not choices:
+                raise Refused(f"{name}: plan has no kinds for role {role!r}")
+            unknown = set(choices) - set(FORMATS)
+            if unknown:
+                raise Refused(f"{name}: unknown kind in plan role {role!r}: {', '.join(sorted(unknown))}")
+            kinds += choices
+        if set(plan.get("pillars", {})) - set(roles):
+            raise Refused(f"{name}: plan pillars name an unknown role")
+        if len(cfg.get("slots", [])) < len(roles):
+            raise Refused(f"{name}: at least one slot per role is needed")
+        cfg["formats"] = list(dict.fromkeys(kinds))
         return cfg
     unknown = set(cfg.get("formats", DEFAULT_FORMATS)) - set(FORMATS)
     if unknown:

@@ -19,7 +19,7 @@ const STATUS = {
   missing: ["bad", "Not in Buffer", "Sent to Buffer, but Buffer no longer has it (deleted there?)"],
 };
 const onX = a => a.via === "browsie" || a.via === "x-api";
-const FORMAT = {carousel: "Carousel", video: "Video", text: "Text post"};
+const FORMAT = {carousel: "Carousel", video: "Video", text: "Text post", image: "Image post", meme: "Meme"};
 const SHOW = [["upcoming", "Upcoming"], ["needs", "Needs you"], ["published", "Published"], ["paused", "Paused"], ["all", "All"]];
 const NEEDS = ["review", "to_click", "failed", "missing"];   // the one definition of "Needs you" for posts
 const OVER = ["published", "rejected", "replaced", "paused"];   // nothing left to go out

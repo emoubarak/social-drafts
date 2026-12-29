@@ -7,7 +7,8 @@ API = "https://api.buffer.com"
 
 CREATE = """mutation($input: CreatePostInput!){ createPost(input:$input){ __typename
   ... on PostActionSuccess { post { id status dueAt } } ... on MutationError { message } } }"""
-POSTS = """query($i: PostsInput!){ posts(first: 50, input: $i){ edges { node { id status dueAt error { message } } } } }"""
+POSTS = """query($i: PostsInput!){ posts(first: 50, input: $i){ edges { node { id status dueAt sentAt error { message }
+  metrics { type value unit } metricsUpdatedAt } } } }"""
 DELETE = """mutation($i: DeletePostInput!){ deletePost(input:$i){ __typename ... on VoidMutationError { message } } }"""
 
 

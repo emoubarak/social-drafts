@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # also under python3 -I
 
-import approval, buffer, common, generate, hub, migrate, replies, service, x, xapi
+import approval, buffer, common, generate, hub, migrate, replies, service, stats, x, xapi
 
 
 def cmd_generate(a):
@@ -105,6 +105,20 @@ def cmd_schedule(a):
     return report(done, alerts, "Nothing to schedule.")
 
 
+def cmd_stats(a):
+    fresh = stats.snapshot(a.account, dry_run=a.dry_run)
+    for row in fresh:
+        print(f"{row['ref']}  {row['bucket']}  impressions {row.get('impressions')}  reach {row.get('reach')}  "
+              f"engagement {row.get('engagement_rate')}%")
+    print(f"{len(fresh)} snapshot(s)" + (" (dry run)" if a.dry_run else ""))
+    return 0
+
+
+def cmd_recap(a):
+    print(stats.report(a.account))
+    return 0
+
+
 def cmd_replies(a):
     drafts, summary = replies.draft(a.account, a.trial)
     for d in drafts:
@@ -162,6 +176,9 @@ def main(argv=None, prog=None) -> int:
     p.add_argument("--dry-run", action="store_true")
     p = command("schedule", cmd_schedule, "send approved posts (Buffer, or typed into X at their slot)", "account")
     p.add_argument("--dry-run", action="store_true", help="show the slots, no network call, nothing written")
+    p = command("stats", cmd_stats, "read Buffer metrics and store the 48h and 7d snapshots", "account")
+    p.add_argument("--dry-run", action="store_true", help="show what would be stored, write nothing")
+    command("recap", cmd_recap, "print the per-format performance report", "account")
     command("x-login", cmd_x_login, "connect an account that publishes through the official X API (interactive)", "account")
     migrate.add_verb(sub)
     service.add_verbs(sub)

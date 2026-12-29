@@ -139,23 +139,59 @@ def video(cfg: dict, part: dict, out: Path) -> None:
                         "-movflags", "+faststart", str(out)], check=True)
 
 
+def image_file(cfg: dict, part: dict, folder: Path) -> str:
+    """Copies the real image chosen by the post (or converts it to JPEG) into the week's media folder."""
+    entry = cfg.get("images", {}).get(part.get("image", ""))
+    if not entry:
+        raise common.Refused(f"{cfg['id']}: unknown image {part.get('image')!r}")
+    src = common.path_of(cfg, entry["file"])
+    if not src.is_file():
+        raise common.Refused(f"{cfg['id']}: image file not found: {src}")
+    suffix = src.suffix.lower()
+    if suffix in (".jpg", ".jpeg", ".png"):
+        out = folder / ("image.jpg" if suffix == ".jpeg" else f"image{suffix}")
+        shutil.copy(src, out)
+        return out.name
+    out = folder / "image.jpg"
+    if not shutil.which("ffmpeg"):
+        raise common.Refused("ffmpeg is needed to convert images to JPEG")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-q:v", "2", str(out)], check=True)
+    return out.name
+
+
+def card_image(cfg: dict, visual: dict, out: Path) -> None:
+    """One 1080x1350 card (accent background) rendered from a visual: the image of text and meme posts."""
+    with tempfile.TemporaryDirectory() as d:
+        pdf(cfg, [{**visual, "type": "end"}], Path(d, "v.pdf"))
+        jpeg(Path(d, "v.pdf"), out)
+
+
 def media(cfg: dict, batch: dict, folder: Path) -> dict:
     """Renders the media of a week. Returns {format: [file names]}."""
     folder.mkdir(parents=True, exist_ok=True)
     files = {}
-    if "carousel" in batch:
-        pdf(cfg, batch["carousel"]["slides"], folder / "carousel.pdf")
-        jpeg(folder / "carousel.pdf", folder / "carousel-cover.jpg")
-        files["carousel"] = ["carousel.pdf", "carousel-cover.jpg"]
-    if "video" in batch:
-        video(cfg, batch["video"], folder / "video.mp4")
-        files["video"] = ["video.mp4"]
-    if "text" in batch:
-        visual = batch["text"].get("visual")
-        files["text"] = []
-        if visual:
-            with tempfile.TemporaryDirectory() as d:
-                pdf(cfg, [{**visual, "type": "end"}], Path(d, "v.pdf"))
-                jpeg(Path(d, "v.pdf"), folder / "image.jpg")
-            files["text"] = ["image.jpg"]
+    for kind, part in batch.items():
+        if kind == "topics":
+            continue
+        if kind == "carousel":
+            pdf(cfg, part["slides"], folder / "carousel.pdf")
+            jpeg(folder / "carousel.pdf", folder / "carousel-cover.jpg")
+            files["carousel"] = ["carousel.pdf", "carousel-cover.jpg"]
+        elif kind == "video":
+            video(cfg, part, folder / "video.mp4")
+            files["video"] = ["video.mp4"]
+        elif kind == "text":
+            visual = part.get("visual")
+            files["text"] = []
+            if visual:
+                card_image(cfg, visual, folder / "image.jpg")
+                files["text"] = ["image.jpg"]
+        elif kind == "meme":
+            visual = part.get("visual")
+            files["meme"] = []
+            if visual:
+                card_image(cfg, visual, folder / "meme.jpg")
+                files["meme"] = ["meme.jpg"]
+        elif kind == "image":
+            files["image"] = [image_file(cfg, part, folder)] if part.get("image") else []
     return files
