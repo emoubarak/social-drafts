@@ -37,7 +37,7 @@ FREE_SLOTS = int(os.environ.get("SOCIAL_BUFFER_SLOTS") or 10)   # scheduled post
 CACHE = Path(os.environ.get("SOCIAL_CACHE") or common.DATA / "cache")
 LAST = CACHE / "last.json"   # the last reading, kept across restarts so the page never waits
 STATIC = {"/": "index.html", **{"/" + p: p for p in (
-    "app.js", "style.css", "apple-ui.css", "fonts/Inter.woff2", "favicon.svg", "manifest.webmanifest", "sw.js",
+    "app.js", "style.css", "apple-ui.css", "fonts/Geist.woff2", "fonts/GeistMono.woff2", "fonts/Inter.woff2", "favicon.svg", "manifest.webmanifest", "sw.js",
     "hub.js", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png")}}
 TTL = 60
 CHANNELS_Q = """query($o: OrganizationId!){ channels(input: {organizationId: $o}){ id name displayName service type avatar isDisconnected isLocked } }"""
@@ -493,6 +493,8 @@ class H(BaseHTTPRequestHandler):
                 ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
                 if f.suffix == ".webmanifest":
                     ctype = "application/manifest+json"
+                elif f.suffix == ".woff2":
+                    ctype = "font/woff2"
                 if ctype.startswith("text/") or f.suffix == ".js":
                     ctype = (ctype if f.suffix != ".js" else "text/javascript") + "; charset=utf-8"
                 return self.send(200, f.read_bytes(), ctype, "no-cache" if f.suffix in (".html", ".js", ".css", ".webmanifest") else "max-age=86400")

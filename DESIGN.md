@@ -1,49 +1,66 @@
 ---
 name: social-drafts-dashboard
 mode: operate
+design_system: "Harness Design System v2.1 — Monochrome Precision"
 colors:
-  bg-canvas: { light: "#f5f5f6", dark: "#141414" }
-  bg-sidebar: { light: "#efeff1", dark: "#141414" }
-  bg-surface: { light: "#ffffff", dark: "#1a1a1a" }
-  border-hairline: { light: "rgba(20,20,20,0.075)", dark: "rgba(255,255,255,0.065)" }
-  text-primary: { light: "#1c1c1e", dark: "#f2f2f2" }
-  text-muted: { light: "#5f5f64", dark: "#a3a3a7" }
-  action-primary: { light: "#1a1a1a", dark: "#f0f0f0" }
-  action-primary-ink: { light: "#ffffff", dark: "#141414" }
-  accent: { light: "#0071e3", dark: "#2f8fff" }
-  ok: { light: "#186f3b", dark: "#4cc38a" }
-  warn: { light: "#9a4d00", dark: "#e8a13d" }
-  danger: { light: "#bd261f", dark: "#ff6b63" }
+  bg-rail: { light: "#f5f5f5", dark: "#050505" }
+  bg-canvas: { light: "#fcfcfc", dark: "#09090b" }
+  bg-surface: { light: "#f1f1f2", dark: "#121215" }
+  bg-control: { light: "rgba(9,9,11,0.06)", dark: "#1b1b1f" }
+  border-hairline: { light: "rgba(9,9,11,0.08)", dark: "rgba(255,255,255,0.08)" }
+  border-strong: { light: "rgba(9,9,11,0.15)", dark: "rgba(255,255,255,0.15)" }
+  text-primary: { light: "#09090b", dark: "#fafafa" }
+  text-muted: { light: "#52525b", dark: "#a1a1aa" }
+  text-dim: { light: "#63636e", dark: "#82828c" }
+  action-primary: { light: "#09090b", dark: "#fafafa" }
+  action-primary-ink: { light: "#fafafa", dark: "#09090b" }
+  focus: { light: "rgba(9,9,11,0.35)", dark: "rgba(250,250,250,0.35)" }
+  ok: { light: "#166534", dark: "#22c55e" }
+  warn: { light: "#92400e", dark: "#f59e0b" }
+  danger: { light: "#b91c1c", dark: "#f87171" }
 typography:
-  body: "InterVar, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif"
-  mono: "ui-monospace, SFMono-Regular, Menlo, monospace"
+  body: '"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'
+  mono: '"Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace'
   weights: [400, 500, 600]
-  scale: "titre 26/600, section 16/600, corps 14/400, meta 12/400-500"
+  scale: "title 26/600, section 16/600, body 14/400, meta 12/400-500"
 spacing: [4, 8, 10, 12, 14, 16, 20, 24, 32]
-radii: { control: "8px", card: "14px", chip: "6px" }
-icons: "SVG inline style Lucide · trait 1.6 · 14/16 px · currentColor"
+radii: { control: "8px", surface: "12px", chip: "6px" }
+icons: "inline Lucide-style SVG, 1.6px stroke, 14/16px, currentColor"
 ---
 
 # Design System: social-drafts dashboard
 
 ## North Star
-A quiet social desk: neutral surfaces, flat rows separated by hairlines, quiet status pills and project dots; only real states (to review, scheduled, failed) carry color.
+A quiet monochrome social desk (Harness Design System v2.1 — Monochrome Precision): deep rail and open
+canvas, hairline-separated lists and tables, visual post cards on `--bg-surface`, zero decorative blue;
+only real states (to review, failed, ok) and post visuals carry color.
 
 ## Chrome vs Moments
-- **Chrome (95 %)**: light canvas `#f5f5f6` / surface `#ffffff`, dark `#141414` / `#1a1a1a`, borders 6.5–13 %, zero shadows on cards, primary action in blue `accent`.
-- **Signature**: blue primary action, active nav/filter accents and selected chips, post visuals when present (real cover/video), project color dots, quiet status pills and metric numbers.
+- **Chrome (95 %)**: light rail `#f5f5f5`, canvas `#fcfcfc`, surface `#f1f1f2`; dark rail `#050505`,
+  canvas `#09090b`, surface `#121215`, control `#1b1b1f`; hairline borders at 8% / 15% opacity; monochrome
+  primary actions (`#fafafa` / `#09090b` inverted per theme).
+- **Open Canvas**: flat alert lists, mini-row lists, accounts tables, and fact sheets sit directly on the
+  canvas separated by hairlines. `--bg-surface` is reserved for KPI tiles (`.tile`), visual post cards
+  (`.post`), popovers (`.pick-menu`), and empty states.
+- **Signature**: real post visuals (4:5 cover/video), project color dots, semantic status pills, and
+  `Geist Mono` tabular metrics and timestamps.
 
 ## Token Intent
-- `action-primary`: the primary action of the view (Review when posts wait, Retry in an error) uses the blue `accent`, its ink and hover; alerts and post actions stay quiet.
-- `accent`: primary buttons, links, focus ring, active nav icon, selected filter chips, Full text summary and custom dots; card and nav row surfaces stay neutral.
-- `ok` / `warn` / `run` / `bad` / `idle`: real post or connection state only, as quiet tinted pill/dot/text.
-- `mono`: never on labels; reserved for data paths.
+- `action-primary` / `acc`: monochrome primary action (Review when posts wait, Retry in an error), active
+  nav icon, selected filter chips, Full text summary, and focus ring; zero decorative blue.
+- `ok` / `warn` / `bad` / `idle`: real post or connection state only, as quiet tinted pill/dot/text.
+- `Geist Mono` (`tabular-nums`): counts, KPI tile numbers, scheduled dates/times, badges.
 
 ## Controls & Components
-- Buttons 36 px (44 touch), radius 8. Segmented filters neutral raised selected. Pickers (Projects and Accounts on Posts) are theme popovers, keyboard Enter/Space/Arrows/Escape, aria combobox/listbox, replacing both native selects.
-- Post cards: surface + hairline border, 4:5 visual, status and format chips, acts in a row; no inner cards, no colored left stripe.
-- States: skeleton tiles/posts, empty states per list, error banner with Retry, disabled refresh text, long text behind Full text or ellipsis + title, reduced motion.
+- Buttons 36 px (44 touch), radius 8. Segmented filters neutral raised selected. Pickers (Projects and
+  Accounts on Posts) are theme popovers, keyboard Enter/Space/Arrows/Escape, aria combobox/listbox,
+  replacing both native selects.
+- Post cards: surface + hairline border, 4:5 visual, status and format chips, acts in a row; no inner
+  cards, no colored left stripe.
+- States: skeleton tiles/posts, empty states per list, error banner with Retry, disabled refresh text,
+  long text behind Full text or ellipsis + title, reduced motion.
 
 ## Non-negotiables
-- Zero raw color or font outside token blocks; zero Unicode glyph/emoji icons; zero native select; no `A · B · C` chains or em-dashes.
-- Nothing below 12 px; muted ≥ 4.5:1 both themes; touch targets 44 px.
+- Zero raw color or font outside token blocks; zero decorative blue; zero Unicode glyph/emoji icons; zero
+  native select; no `A · B · C` chains or em-dashes.
+- Nothing below 12 px; muted >= 4.5:1 both themes; touch targets 44 px.
