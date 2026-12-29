@@ -121,6 +121,8 @@ def problems(text: str, cfg: dict, body: bool = True, source_text: str = "") -> 
         out += external(text)
     if cfg.get("max_chars") and len(text) > cfg["max_chars"]:
         out.append(f"too long ({len(text)} characters, {cfg['max_chars']} at most)")
+    if cfg.get("min_chars") and len(text) < cfg["min_chars"]:
+        out.append(f"too short ({len(text)} characters, {cfg['min_chars']} at least)")
     tags = re.findall(r"#\w+", URL.sub("", text))
     if cfg.get("max_hashtags") is not None and len(tags) > cfg["max_hashtags"]:
         out.append(f"{len(tags)} hashtags ({cfg['max_hashtags']} at most)")

@@ -146,6 +146,31 @@ class PlanGenerate(Sandbox):
                 {"text": {"text": "x", "visual": {}}} if "text" in plan else {})}, "source")
             self.assertTrue(any("too long" in f for f in found["meme"]))
 
+    def test_structural_findings(self):
+        cfg = {**self.cfg, "carousel_slides": [7, 10], "min_chars": 400, "max_chars": 1200}
+        batch = {"text": {"text": "Short text without any figure.", "visual": {}},
+                 "carousel": {"title": "A 5-step guide", "text": "Short body.",
+                              "slides": [{"type": "cover", "title": "A 5-step guide"}, {"type": "point", "title": "One"}]},
+                 "image": {"text": "Short body with 3 words.", "image": "shot", "alt": "a"}}
+        plan = {"text": {"role": "core", "pillar": "terrain", "angle": "chiffre"},
+                "carousel": {"role": "product", "pillar": "produit", "angle": "aveu"},
+                "image": {"role": "wildcard", "pillar": "produit", "angle": "avant-apres"}}
+        found = generate.findings(cfg, batch, "source 3", plan)
+        self.assertTrue(any("angle chiffre" in f for f in found["text"]), found["text"])
+        self.assertTrue(any("too short" in f for f in found["text"]), found["text"])
+        self.assertTrue(any("2 slides" in f for f in found["carousel"]), found["carousel"])
+        self.assertTrue(any("promises 5 steps but has 1" in f for f in found["carousel"]), found["carousel"])
+        self.assertFalse(any("angle chiffre" in f for f in found["image"]))
+
+    def test_screenshot_file_has_its_own_name(self):
+        import render
+        cfg = {"id": "x", "folder": self.tmp / "accounts/planner", "images": {"shot": {"file": "shot.png", "shows": "s"}}}
+        (self.tmp / "accounts/planner/shot.png").write_bytes(b"png")
+        out = self.tmp / "media"
+        out.mkdir()
+        self.assertEqual(render.image_file(cfg, {"image": "shot"}, out), "screenshot.png")
+        self.assertEqual((out / "screenshot.png").read_bytes(), b"png")
+
     def test_two_weeks_are_both_planned(self):
         with mock.patch.object(generate.render, "media", self.render_ok):
             first = generate.generate("planner", WEEK, batch_for(generate.draw_plan(self.cfg, WEEK)))

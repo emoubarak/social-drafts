@@ -92,7 +92,7 @@ def describe(ref: str) -> str:
         lines += ["", "checks: " + ("; ".join(post.get("findings", [])) or "nothing found")]
         return "\n".join(lines)
     found = generate.findings(cfg, {**week["batch"], **{fmt: {**week["batch"][fmt], "text": post["text"]}}},
-                              common.sources(cfg))[fmt]
+                              common.sources(cfg), week.get("plan"))[fmt]
     lines = [f"{ref}  [{post['status']}]  {cfg['name']}, slot {post['due']}",
              f"Buffer channel: {common.channel(cfg) or 'not set'}", "", post["text"], ""]
     lines += [f"file: {p}" for p in media_paths(cfg, week, post)]

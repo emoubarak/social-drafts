@@ -149,10 +149,10 @@ def image_file(cfg: dict, part: dict, folder: Path) -> str:
         raise common.Refused(f"{cfg['id']}: image file not found: {src}")
     suffix = src.suffix.lower()
     if suffix in (".jpg", ".jpeg", ".png"):
-        out = folder / ("image.jpg" if suffix == ".jpeg" else f"image{suffix}")
+        out = folder / ("screenshot.jpg" if suffix == ".jpeg" else f"screenshot{suffix}")
         shutil.copy(src, out)
         return out.name
-    out = folder / "image.jpg"
+    out = folder / "screenshot.jpg"
     if not shutil.which("ffmpeg"):
         raise common.Refused("ffmpeg is needed to convert images to JPEG")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-q:v", "2", str(out)], check=True)

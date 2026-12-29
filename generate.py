@@ -69,7 +69,7 @@ def media_text(batch: dict, kind: str) -> str:
         items = [part.get("visual") or {}]
     else:
         items = []
-    words = [" ".join(str(s.get(k, "")) for k in ("kicker", "title", "text")).strip() for s in items]
+    words = ["\n".join(str(s.get(k, "")) for k in ("kicker", "title", "text") if s.get(k)) for s in items]
     words += [" ".join(map(str, c)) for c in part.get("captions", [])] + [str(x) for x in part.get("end", [])]
     return "\n".join([str(part.get("title", "")), *words]).strip()
 
@@ -79,11 +79,23 @@ def kind_rules(cfg: dict, kind: str) -> dict:
     return {**cfg, **cfg.get("kind_rules", {}).get(kind, {})}
 
 
-def findings(cfg: dict, batch: dict, source_text: str) -> dict:
+def findings(cfg: dict, batch: dict, source_text: str, plan: dict | None = None) -> dict:
     kinds = [k for k in batch if k != "topics"]
     out = {k: checks.problems(batch[k]["text"], kind_rules(cfg, k), source_text=source_text) for k in kinds}
     for k in kinds:
         out[k] += checks.problems(media_text(batch, k), kind_rules(cfg, k), body=False)
+        if plan and plan.get(k, {}).get("angle") == "chiffre" and not re.search(r"\d", batch[k]["text"]):
+            out[k].append("angle chiffre: the post text has no number")
+        if k == "carousel":
+            slides = batch[k].get("slides", [])
+            wanted = cfg.get("carousel_slides")
+            if wanted and not (wanted[0] <= len(slides) <= wanted[1]):
+                out[k].append(f"carousel has {len(slides)} slides ({wanted[0]} to {wanted[1]} expected)")
+            points = [s for s in slides if s.get("type") == "point"]
+            titles = " ".join(str(s.get("title", "")) for s in slides if s.get("type") in ("cover", None))
+            promised = [int(n) for n in re.findall(r"\d+", titles)]
+            if points and promised and promised[0] != len(points):
+                out[k].append(f"carousel cover promises {promised[0]} steps but has {len(points)} point slides")
     for k, more in checks.same_openings({k: batch[k]["text"] for k in kinds}, cfg.get("brand", "")).items():
         out[k] += more
     return out
@@ -225,7 +237,7 @@ def write(cfg: dict, monday: dt.date, plan: dict, rewrite: tuple[str, dict, str]
         prompt += (f"\n\nHere is the current batch. Rewrite only \"{kind}\" ({reason}) and return the whole object:\n"
                    f"{json.dumps(current, ensure_ascii=False)}")
     batch = parse(llm(prompt), cfg, plan)
-    bad = {f: v for f, v in findings(cfg, batch, source_text).items() if v and (not rewrite or f == rewrite[0])}
+    bad = {f: v for f, v in findings(cfg, batch, source_text, plan).items() if v and (not rewrite or f == rewrite[0])}
     if bad:   # one retry, with the findings spelled out
         listed = "\n".join(f"- {f}: {'; '.join(v)}" for f, v in bad.items())
         batch = parse(llm(f"{prompt}\n\nYour first version had these problems, fix them:\n{listed}\n"
