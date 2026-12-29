@@ -96,6 +96,12 @@ def describe(ref: str) -> str:
     lines = [f"{ref}  [{post['status']}]  {cfg['name']}, slot {post['due']}",
              f"Buffer channel: {common.channel(cfg) or 'not set'}", "", post["text"], ""]
     lines += [f"file: {p}" for p in media_paths(cfg, week, post)]
+    part = week["batch"][fmt]
+    if part.get("image"):
+        entry = cfg.get("images", {}).get(part["image"], {})
+        lines += [f"image: {part['image']} — {entry.get('shows', '')}"]
+        if part.get("alt"):
+            lines += [f"alt: {part['alt']}"]
     if fmt == "carousel":
         lines += [f"document title: {post['title']}", "slides:"] + [f"  {i}. {s.get('title', '')} | {s.get('text', '')}".rstrip(" |")
                                 for i, s in enumerate(week["batch"][fmt]["slides"], 1)]
@@ -103,10 +109,6 @@ def describe(ref: str) -> str:
         lines += ["clips: " + ", ".join(week["batch"][fmt].get("clips", [])), "captions on the video:"]
         lines += ["  " + " ".join(c) for c in week["batch"][fmt].get("captions", [])]
         lines += ["  " + c for c in week["batch"][fmt].get("end", [])]
-    elif fmt == "image":
-        part = week["batch"][fmt]
-        entry = cfg.get("images", {}).get(part.get("image", ""), {})
-        lines += [f"image: {part.get('image', '')} — {entry.get('shows', '')}", f"alt: {part.get('alt', '')}"]
     elif week["batch"][fmt].get("visual"):
         visual = week["batch"][fmt]["visual"]
         lines += ["words on the image:"] + [f"  {visual[k]}" for k in ("kicker", "title", "text") if visual.get(k)]

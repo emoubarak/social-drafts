@@ -171,6 +171,27 @@ class PlanGenerate(Sandbox):
         self.assertEqual(render.image_file(cfg, {"image": "shot"}, out), "screenshot.png")
         self.assertEqual((out / "screenshot.png").read_bytes(), b"png")
 
+    def test_photo_slide_html_and_image_keys(self):
+        import render
+        cfg = {**self.cfg, "images": {"shot": {"file": "shot.png", "shows": "the contact screen"}}}
+        (self.tmp / "accounts/planner/shot.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        page = render.html(cfg, [{"type": "cover", "image": "shot", "title": "A title"}], "", "")
+        self.assertIn("slide photo", page)
+        self.assertIn("data:image/png;base64,", page)
+        plan = generate.draw_plan(self.cfg, WEEK)
+        batch = batch_for(plan)
+        if "carousel" in batch:
+            batch["carousel"]["slides"][0]["image"] = "shot"
+            generate.validate(batch, cfg, plan)
+            batch["carousel"]["slides"][0]["image"] = "nope"
+            with self.assertRaises(common.Refused):
+                generate.validate(batch, cfg, plan)
+        if "text" in batch:
+            batch = batch_for(plan)
+            batch["text"]["image"] = "shot"
+            batch["text"].pop("visual", None)
+            generate.validate(batch, cfg, plan)
+
     def test_two_weeks_are_both_planned(self):
         with mock.patch.object(generate.render, "media", self.render_ok):
             first = generate.generate("planner", WEEK, batch_for(generate.draw_plan(self.cfg, WEEK)))

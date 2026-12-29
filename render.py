@@ -1,5 +1,5 @@
 """Carousel PDF and post image, rendered with headless Chrome/Chromium and pdftoppm."""
-import os, re, shutil, subprocess, tempfile
+import base64, mimetypes, os, re, shutil, subprocess, tempfile
 from pathlib import Path
 
 import common
@@ -26,11 +26,24 @@ def esc(value) -> str:
     return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
+def bg_data(cfg: dict, key: str) -> str:
+    """The data URI of an image of the account, for a slide background."""
+    entry = cfg.get("images", {}).get(key)
+    if not entry:
+        raise common.Refused(f"{cfg['id']}: unknown image {key!r}")
+    src = common.path_of(cfg, entry["file"])
+    if not src.is_file():
+        raise common.Refused(f"{cfg['id']}: image file not found: {src}")
+    mime = mimetypes.guess_type(src.name)[0] or "image/jpeg"
+    return f"data:{mime};base64," + base64.b64encode(src.read_bytes()).decode()
+
+
 def html(cfg: dict, slides: list[dict], font: str, logo: str) -> str:
     k = {**COLORS, **cfg.get("colors", {})}
     pages = []
     for i, s in enumerate(slides, 1):
         kind = s.get("type")
+        photo = bool(s.get("image"))
         kicker = f'<div class="kick">{esc(s["kicker"])}</div>' if s.get("kicker") else ""
         if kind == "cover":
             body = f'{kicker}<h1>{esc(s["title"])}</h1><div class="swipe">{esc(cfg.get("swipe_label") or SWIPE.get(cfg.get("language_code", "en"), "→"))}</div>'
@@ -41,7 +54,9 @@ def html(cfg: dict, slides: list[dict], font: str, logo: str) -> str:
             body = f'{kicker}<h2>{esc(s["title"])}</h2><p>{esc(s.get("text", ""))}</p>'
         mark = f'<img src="{logo}" alt="">' if logo else f'<b>{esc(cfg["name"][:1])}</b>'
         page = f"{i}/{len(slides)}" if len(slides) > 1 else ""
-        pages.append(f'<section class="slide{" full" if kind in ("cover", "end") else ""}">{body}<footer>{mark}'
+        classes = "slide" + (" photo" if photo else " full" if kind in ("cover", "end") else "")
+        style = f' style="background-image:url({bg_data(cfg, s["image"])})"' if photo else ""
+        pages.append(f'<section class="{classes}"{style}>{body}<footer>{mark}'
                      f'<span>{esc(cfg.get("site", ""))}</span><span class="pg">{page}</span></footer></section>')
     faces = font if isinstance(font, dict) else {"normal": font} if font else {}
     face = "".join(f"@font-face{{font-family:Brand;src:url({f});font-weight:{w}}}" for w, f in faces.items())
@@ -58,7 +73,15 @@ p{{font-size:42px;line-height:1.35;margin-top:56px;color:{k['muted']};max-width:
 .swipe{{margin-top:80px;font-size:38px;font-weight:600}}
 footer{{position:absolute;left:96px;right:96px;bottom:80px;display:flex;align-items:center;gap:20px;font-size:30px;font-weight:600;color:{k['grey']}}}
 footer img{{height:52px}}footer b{{width:52px;height:52px;border-radius:12px;background:{k['light']};color:{k['accent']};display:grid;place-items:center}}
-.pg{{margin-left:auto}}"""
+.pg{{margin-left:auto}}
+.slide.photo{{background-size:cover;background-position:center;color:#fff;justify-content:flex-end;padding:110px 96px 210px}}
+.slide.photo:before{{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 20%,rgba(0,0,0,.8) 100%)}}
+.slide.photo>*{{position:relative;z-index:1}}
+.photo .kick{{color:{k['light']};text-shadow:0 2px 10px rgba(0,0,0,.5)}}
+.photo h1,.photo h2{{text-shadow:0 4px 24px rgba(0,0,0,.55)}}
+.photo p{{color:{k['light']};text-shadow:0 2px 12px rgba(0,0,0,.55)}}
+.photo footer{{color:{k['light']};text-shadow:0 2px 8px rgba(0,0,0,.5)}}
+.photo footer b{{background:rgba(255,255,255,.18);color:#fff}}"""
     return (f'<!doctype html><html lang="{esc(cfg.get("language_code", "en"))}"><meta charset="utf-8">'
             f'<style>{css}</style><body>{"".join(pages)}</body></html>')
 
@@ -139,7 +162,7 @@ def video(cfg: dict, part: dict, out: Path) -> None:
                         "-movflags", "+faststart", str(out)], check=True)
 
 
-def image_file(cfg: dict, part: dict, folder: Path) -> str:
+def image_file(cfg: dict, part: dict, folder: Path, name: str = "screenshot") -> str:
     """Copies the real image chosen by the post (or converts it to JPEG) into the week's media folder."""
     entry = cfg.get("images", {}).get(part.get("image", ""))
     if not entry:
@@ -149,10 +172,10 @@ def image_file(cfg: dict, part: dict, folder: Path) -> str:
         raise common.Refused(f"{cfg['id']}: image file not found: {src}")
     suffix = src.suffix.lower()
     if suffix in (".jpg", ".jpeg", ".png"):
-        out = folder / ("screenshot.jpg" if suffix == ".jpeg" else f"screenshot{suffix}")
+        out = folder / (f"{name}.jpg" if suffix in (".jpg", ".jpeg") else f"{name}{suffix}")
         shutil.copy(src, out)
         return out.name
-    out = folder / "screenshot.jpg"
+    out = folder / f"{name}.jpg"
     if not shutil.which("ffmpeg"):
         raise common.Refused("ffmpeg is needed to convert images to JPEG")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-q:v", "2", str(out)], check=True)
@@ -183,13 +206,21 @@ def media(cfg: dict, batch: dict, folder: Path) -> dict:
         elif kind == "text":
             visual = part.get("visual")
             files["text"] = []
-            if visual:
+            if part.get("image"):
+                files["text"] = [image_file(cfg, part, folder, name="visual")]
+            elif visual:
                 card_image(cfg, visual, folder / "image.jpg")
                 files["text"] = ["image.jpg"]
         elif kind == "meme":
-            visual = part.get("visual")
+            visual = part.get("visual") or {}
             files["meme"] = []
-            if visual:
+            if part.get("image"):
+                slide = {"type": "end", "image": part["image"], **{k: v for k, v in visual.items() if v}}
+                with tempfile.TemporaryDirectory() as d:
+                    pdf(cfg, [slide], Path(d, "v.pdf"))
+                    jpeg(Path(d, "v.pdf"), folder / "meme.jpg")
+                files["meme"] = ["meme.jpg"]
+            elif visual:
                 card_image(cfg, visual, folder / "meme.jpg")
                 files["meme"] = ["meme.jpg"]
         elif kind == "image":

@@ -40,18 +40,22 @@ def validate(batch: dict, cfg: dict, plan: dict | None = None) -> dict:
         part = batch.get(kind)
         if not isinstance(part, dict) or not isinstance(part.get("text"), str):
             raise common.Refused(f"the batch has no usable \"{kind}\" post")
-        if kind == "carousel" and not (part.get("slides") and all(s.get("title") for s in part["slides"])):
-            raise common.Refused("the carousel needs slides, each with a title")
+        if kind == "carousel":
+            if not (part.get("slides") and all(s.get("title") for s in part["slides"])):
+                raise common.Refused("the carousel needs slides, each with a title")
+            unknown = [s.get("image") for s in part["slides"] if s.get("image") and s["image"] not in cfg.get("images", {})]
+            if unknown:
+                raise common.Refused(f"slide image not among: {', '.join(cfg.get('images', {})) or '(none declared)'}")
         if kind == "video":
             clips = part.get("clips")
             if not clips or any(c not in cfg.get("clips", {}) for c in clips):
                 raise common.Refused(f"the video needs clips among: {', '.join(cfg.get('clips', {})) or '(none declared)'}")
             if len(part.get("captions") or []) != len(clips):
                 raise common.Refused("the video needs one caption per clip")
-        if kind == "image":
-            images = cfg.get("images", {})
-            if part.get("image") not in images:
-                raise common.Refused(f"the image post needs an image among: {', '.join(images) or '(none declared)'}")
+        if kind in ("image", "text", "meme") and part.get("image") and part["image"] not in cfg.get("images", {}):
+            raise common.Refused(f"the {kind} post needs an image among: {', '.join(cfg.get('images', {})) or '(none declared)'}")
+        if kind == "image" and part.get("image") not in cfg.get("images", {}):
+            raise common.Refused(f"the image post needs an image among: {', '.join(cfg.get('images', {})) or '(none declared)'}")
         if kind == "meme":
             visual = part.get("visual")
             if not isinstance(visual, dict) or not visual.get("title"):
