@@ -46,7 +46,9 @@ def html(cfg: dict, slides: list[dict], font: str, logo: str) -> str:
         photo = bool(s.get("image"))
         kicker = f'<div class="kick">{esc(s["kicker"])}</div>' if s.get("kicker") else ""
         if kind == "cover":
-            body = f'{kicker}<h1>{esc(s["title"])}</h1><div class="swipe">{esc(cfg.get("swipe_label") or SWIPE.get(cfg.get("language_code", "en"), "→"))}</div>'
+            swipe = "" if photo else (f'<div class="swipe">'
+                                      f'{esc(cfg.get("swipe_label") or SWIPE.get(cfg.get("language_code", "en"), "→"))}</div>')
+            body = f'{kicker}<h1>{esc(s["title"])}</h1>{swipe}'
         elif kind == "point":
             body = (f'<div class="num">{esc(s.get("number", ""))}<span>/{esc(s.get("total", ""))}</span></div>'
                     f'<h2>{esc(s["title"])}</h2><p>{esc(s.get("text", ""))}</p>')
@@ -78,7 +80,7 @@ footer img{{height:52px}}footer b{{width:52px;height:52px;border-radius:12px;bac
 .slide.photo:before{{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 20%,rgba(0,0,0,.8) 100%)}}
 .slide.photo>*{{position:relative;z-index:1}}
 .photo .kick{{color:{k['light']};text-shadow:0 2px 10px rgba(0,0,0,.5)}}
-.photo h1,.photo h2{{text-shadow:0 4px 24px rgba(0,0,0,.55)}}
+.photo h1{{font-size:84px}}.photo h1,.photo h2{{text-shadow:0 4px 24px rgba(0,0,0,.55)}}
 .photo p{{color:{k['light']};text-shadow:0 2px 12px rgba(0,0,0,.55)}}
 .photo .swipe{{color:{k['light']};text-shadow:0 2px 8px rgba(0,0,0,.5)}}
 .photo footer{{color:{k['light']};text-shadow:0 2px 8px rgba(0,0,0,.5)}}
