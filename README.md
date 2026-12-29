@@ -29,7 +29,7 @@
 ## Install
 
 ```sh
-git clone https://github.com/emoubarak/social-drafts
+git clone https://github.com/mahdidaemon/social-drafts
 mkdir -p ~/.local/bin
 ln -s "$PWD/social-drafts/social-drafts" ~/.local/bin/social-drafts
 social-drafts install            # writes the commented config and the dashboard's systemd user unit, enables nothing
@@ -61,7 +61,7 @@ There is nothing to build or install with pip. `install --enable` also starts th
 - Chrome or Chromium and `pdftoppm` (poppler) to render the media.
 - For generation: a model you choose, as a command line agent or an OpenAI-compatible endpoint. There is no default.
 - For scheduling: a Buffer account with an API key, and a public place for the media files.
-- For videos: `ffmpeg` and `ffprobe`. For X and Farcaster: [browsie](https://github.com/emoubarak/browsie).
+- For videos: `ffmpeg` and `ffprobe`. For X and Farcaster: [browsie](https://github.com/mahdidaemon/browsie).
 
 ## Features
 
@@ -290,7 +290,7 @@ such as [Neynar](https://docs.neynar.com/reference/publish-cast) offer a hosted 
 Each is optional.
 
 **An approval hub**: any program with a review page, for example
-[Routines](https://github.com/emoubarak/routines). Set `hub_command` and `"approval": "hub"` in an account
+[Routines](https://github.com/mahdidaemon/routines). Set `hub_command` and `"approval": "hub"` in an account
 (`"routines"` is accepted too). `"tasks": {"drafts", "schedule", "replies", "reply-send"}` names your task ids
 (default `social-<account>-<kind>`). Without a hub, everything works and you review at the terminal; posts approved in
 a hub that is no longer configured are held, not sent. In this mode the engine trusts the hub's list of approved
@@ -316,7 +316,7 @@ there `drafts.json` (a list of `title`, `context`, `text`, `platform`, `link`, `
 `media/`, and `result.md`. The hub must ignore any status or id found in that file. Without `DRAFTS_DIR`, nothing is
 deposited.
 
-**[browsie](https://github.com/emoubarak/browsie)**: X and Farcaster in a logged-in browser. Without it,
+**[browsie](https://github.com/mahdidaemon/browsie)**: X and Farcaster in a logged-in browser. Without it,
 those posts are not prepared; an X account on the API needs it only for Farcaster and replies.
 
 **Buffer**: LinkedIn. Without it, LinkedIn drafts can be written and reviewed, not sent.

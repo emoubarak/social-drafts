@@ -1,4 +1,4 @@
-"""Adapter for browsie (https://github.com/emoubarak/browsie), used for X and Farcaster.
+"""Adapter for browsie (https://github.com/mahdidaemon/browsie), used for X and Farcaster.
 
 It opens the composer in a logged-in browser profile, types the approved text, attaches the media, reads everything
 back and stops: the task is left waiting for a person's own click. The one exception is a caller that passes
