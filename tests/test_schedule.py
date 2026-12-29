@@ -26,6 +26,24 @@ class Slots(unittest.TestCase):
         self.assertEqual(buffer.free_slot(CFG, at(9), {at(10)}, at(9, 15, 20)), at(11))
 
 
+class MediaOnline(unittest.TestCase):
+    def test_waits_until_the_url_serves_the_file_size(self):
+        calls = []
+
+        def fake_served(url, size):
+            calls.append(url)
+            return len(calls) >= 3   # a fallback page answers first, the real file after
+
+        with mock.patch.object(buffer, "_served", fake_served):
+            buffer.wait_online({"https://media.example.com/a.jpg": 10}, timeout=60, interval=0)
+        self.assertEqual(calls, ["https://media.example.com/a.jpg"] * 3)
+
+    def test_refuses_when_the_url_never_serves_the_file(self):
+        with mock.patch.object(buffer, "_served", lambda url, size: False):
+            with self.assertRaises(common.Refused):
+                buffer.wait_online({"https://media.example.com/a.jpg": 10}, timeout=0, interval=0)
+
+
 class Schedule(Sandbox):
     def setUp(self):
         super().setUp()

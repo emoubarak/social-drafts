@@ -171,6 +171,16 @@ class PlanGenerate(Sandbox):
         self.assertEqual(render.image_file(cfg, {"image": "shot"}, out), "screenshot.png")
         self.assertEqual((out / "screenshot.png").read_bytes(), b"png")
 
+    def test_jpeg_bytes_under_a_png_name_are_named_jpeg(self):
+        import render
+        cfg = {"id": "x", "folder": self.tmp / "accounts/planner", "images": {"shot": {"file": "shot.png", "shows": "s"}}}
+        (self.tmp / "accounts/planner/shot.png").write_bytes(b"\xff\xd8\xff\xe0jpeg-bytes")
+        out = self.tmp / "media"
+        out.mkdir()
+        self.assertEqual(render.image_file(cfg, {"image": "shot"}, out), "screenshot.jpg")
+        self.assertEqual((out / "screenshot.jpg").read_bytes(), b"\xff\xd8\xff\xe0jpeg-bytes")
+        self.assertTrue(render.bg_data(cfg, "shot").startswith("data:image/jpeg;base64,"))
+
     def test_photo_slide_html_and_image_keys(self):
         import render
         cfg = {**self.cfg, "images": {"shot": {"file": "shot.png", "shows": "the contact screen"}}}

@@ -1,5 +1,5 @@
 """Schedules approved posts in Buffer (GraphQL API). Nothing else in this project talks to Buffer."""
-import datetime as dt, json, os, shlex, shutil, subprocess, urllib.request
+import datetime as dt, json, os, shlex, shutil, subprocess, time, urllib.request
 
 import approval, common, hub
 
@@ -50,6 +50,31 @@ def free_slot(cfg: dict, wanted: dt.datetime, taken: set, now: dt.datetime) -> d
     raise common.Refused("no free slot in the next 6 weeks")
 
 
+def _served(url: str, size: int) -> bool:
+    """True when url answers with exactly size bytes (a just-deployed site may still serve the previous
+    deployment, or a 200 fallback page, for a while after the upload command returns)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "social-drafts"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            length = r.headers.get("Content-Length")
+            return int(length) == size if length is not None else len(r.read()) == size
+    except (OSError, ValueError):
+        return False
+
+
+def wait_online(expected: dict, timeout: float = 180, interval: float = 5) -> None:
+    """Waits until every expected url serves its file size, else refuses (the post stays approved)."""
+    deadline = time.monotonic() + timeout
+    pending = dict(expected)
+    while pending:
+        pending = {url: size for url, size in pending.items() if not _served(url, size)}
+        if not pending:
+            return
+        if time.monotonic() >= deadline:
+            raise common.Refused(f"media not reachable yet: {', '.join(sorted(pending))}")
+        time.sleep(interval)
+
+
 def publish_media(cfg: dict, week: dict, post: dict) -> list[dict]:
     """Copies the files of one approved post to the public folder, uploads it and returns Buffer's asset list."""
     if not post["files"]:
@@ -65,6 +90,10 @@ def publish_media(cfg: dict, week: dict, post: dict) -> list[dict]:
         r = subprocess.run(args, capture_output=True, text=True, timeout=600)
         if r.returncode:
             raise common.Refused(f"media upload failed: {(r.stderr or r.stdout)[-300:]}")
+        # The upload returning does not mean the public site serves the new files yet: Buffer fetches
+        # the urls itself, so hand them over only once they answer with the files' own sizes.
+        wait_online({f"{base}/{cfg['id']}/{week['folder']}/{name}": (folder / name).stat().st_size
+                     for name in post["files"]})
     url = f"{base}/{cfg['id']}/{week['folder']}"
     main = post["files"][0]
     if main.endswith(".pdf"):   # the second file is the cover

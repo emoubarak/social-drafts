@@ -26,6 +26,21 @@ def esc(value) -> str:
     return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
+def sniff_mime(src: Path) -> str | None:
+    """The image type from the file's own bytes, not its name (generated images are often JPEG under a .png name)."""
+    with open(src, "rb") as f:
+        head = f.read(16)
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    return None
+
+
 def bg_data(cfg: dict, key: str) -> str:
     """The data URI of an image of the account, for a slide background."""
     entry = cfg.get("images", {}).get(key)
@@ -34,7 +49,7 @@ def bg_data(cfg: dict, key: str) -> str:
     src = common.path_of(cfg, entry["file"])
     if not src.is_file():
         raise common.Refused(f"{cfg['id']}: image file not found: {src}")
-    mime = mimetypes.guess_type(src.name)[0] or "image/jpeg"
+    mime = sniff_mime(src) or mimetypes.guess_type(src.name)[0] or "image/jpeg"
     return f"data:{mime};base64," + base64.b64encode(src.read_bytes()).decode()
 
 
@@ -175,8 +190,16 @@ def image_file(cfg: dict, part: dict, folder: Path, name: str = "screenshot") ->
     if not src.is_file():
         raise common.Refused(f"{cfg['id']}: image file not found: {src}")
     suffix = src.suffix.lower()
-    if suffix in (".jpg", ".jpeg", ".png"):
+    sniffed = sniff_mime(src)   # name the copy after the bytes, not the source's suffix
+    if sniffed == "image/jpeg":
+        out = folder / f"{name}.jpg"
+    elif sniffed == "image/png":
+        out = folder / f"{name}.png"
+    elif sniffed is None and suffix in (".jpg", ".jpeg", ".png"):
         out = folder / (f"{name}.jpg" if suffix in (".jpg", ".jpeg") else f"{name}{suffix}")
+    else:
+        out = None
+    if out is not None:
         shutil.copy(src, out)
         return out.name
     out = folder / f"{name}.jpg"
