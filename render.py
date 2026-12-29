@@ -80,6 +80,7 @@ footer img{{height:52px}}footer b{{width:52px;height:52px;border-radius:12px;bac
 .photo .kick{{color:{k['light']};text-shadow:0 2px 10px rgba(0,0,0,.5)}}
 .photo h1,.photo h2{{text-shadow:0 4px 24px rgba(0,0,0,.55)}}
 .photo p{{color:{k['light']};text-shadow:0 2px 12px rgba(0,0,0,.55)}}
+.photo .swipe{{color:{k['light']};text-shadow:0 2px 8px rgba(0,0,0,.5)}}
 .photo footer{{color:{k['light']};text-shadow:0 2px 8px rgba(0,0,0,.5)}}
 .photo footer b{{background:rgba(255,255,255,.18);color:#fff}}"""
     return (f'<!doctype html><html lang="{esc(cfg.get("language_code", "en"))}"><meta charset="utf-8">'
