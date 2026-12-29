@@ -78,7 +78,8 @@ footer img{{height:52px}}footer b{{width:52px;height:52px;border-radius:12px;bac
 .pg{{margin-left:auto}}
 .slide.photo{{background-size:cover;background-position:center;color:#fff;justify-content:flex-end;padding:110px 96px 210px}}
 .slide.photo:before{{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 20%,rgba(0,0,0,.8) 100%)}}
-.slide.photo>*{{position:relative;z-index:1}}
+.photo>:not(footer){{position:relative;z-index:1}}
+.photo footer{{z-index:1}}
 .photo .kick{{color:{k['light']};text-shadow:0 2px 10px rgba(0,0,0,.5)}}
 .photo h1{{font-size:84px}}.photo h1,.photo h2{{text-shadow:0 4px 24px rgba(0,0,0,.55)}}
 .photo p{{color:{k['light']};text-shadow:0 2px 12px rgba(0,0,0,.55)}}
