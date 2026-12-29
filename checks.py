@@ -111,7 +111,7 @@ def problems(text: str, cfg: dict, body: bool = True, source_text: str = "") -> 
     if not cfg.get("links_allowed", True) and URL.search(text):
         out.append("contains a link")
     numbers = sorted(set(NUMBER.findall(URL.sub("", text))))
-    if cfg.get("numbers_from_sources"):
+    if cfg.get("numbers_from_sources") and body:
         known = set(NUMBER.findall(source_text))
         out += [f"number {n} not found in the source documents" for n in numbers if n not in known]
     if not body:
