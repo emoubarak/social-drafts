@@ -2,6 +2,9 @@
 
 # social-drafts
 
+> **Merged into [content-board](https://github.com/mahdidaemon/content-board)** on 2027-01-01, as `content-board posts`. Fixes and new
+> features go there.
+
 **Draft a week of social posts (carousels, vertical videos, text) from your own documents with anti-AI copy checks and human approval.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-3a9bff)](LICENSE)
